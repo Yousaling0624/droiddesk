@@ -38,6 +38,10 @@
         <meta-data
             android:name="xposedminversion"
             android:value="93" />
+        <!-- Recommended LSPosed scope: System Framework (see res/values/arrays.xml). -->
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
 
         <!-- Home / launcher entry. DroidDesk is both the desktop and a normal
              launcher so it can be started during development. -->

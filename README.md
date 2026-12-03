@@ -46,8 +46,10 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 安装步骤：
 
 1. 下载并安装 `DroidDesk-<version>.apk`（同时是桌面和 LSPosed 模块）。
-2. 在 LSPosed 中启用 **DroidDesk**，作用域勾选 **系统框架**，重启设备。
-   LSPosed 的模块授权属于安全边界，应用无法替用户打开，但只需做一次。
+2. 在 LSPosed 中启用 **DroidDesk**，作用域为 **系统框架**（System Framework）。
+   APK 已通过 `xposedscope` 写入推荐作用域，LSPosed 通常会自动选中；若没有，
+   手动只勾选「系统框架」即可。重启设备。LSPosed 的模块授权属于安全边界，
+   应用无法替用户打开，但只需做一次。
 3. 打开 DroidDesk → 设置 → **一键配置**。应用会通过 root 写入
    freeform / 可缩放 Activity / Anland `auto_attach=1`，并重启 Anland daemon。
    无需 adb，也无需 `setup-device.sh`。

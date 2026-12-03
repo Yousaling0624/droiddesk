@@ -31,8 +31,10 @@ LSPosed 模块与桌面 Shell 是**同一个 APK**（`com.droiddesk`）。manife
 `xposedmodule` 元数据和 `assets/xposed_init` 让 LSPosed 识别它；hook 类只依赖
 Android framework / Xposed API，不引用 Compose，因此可以在 system_server 中加载。
 
-作用域：`android`（system_server）。模块启用仍需用户在 LSPosed Manager 中手动勾选
-并重启；这是 LSPosed 的安全边界，应用内一键配置无法代替。
+作用域：`android`（system_server，LSPosed UI 中显示为 **系统框架** / System Framework）。
+APK 通过 manifest 的 `xposedscope` 元数据把该作用域声明为「推荐作用域」；LSPosed
+通常会自动选中，用户仍可在 Manager 中确认。模块启用仍需手动操作并重启；这是
+LSPosed 的安全边界，应用内一键配置无法代替。
 
 第一版 hook：
 

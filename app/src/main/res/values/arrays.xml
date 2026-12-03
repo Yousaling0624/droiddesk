@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      LSPosed's "recommended scope" for a legacy Xposed module.
+
+      The hook only runs in system_server (LSPosed scope "System Framework").
+      Legacy Xposed metadata uses "android" for that scope; LSPosed maps it to
+      its internal "system" entry (see ModuleUtil#getScopeList).
+    -->
+    <string-array name="xposed_scope">
+        <item>android</item>
+    </string-array>
+</resources>

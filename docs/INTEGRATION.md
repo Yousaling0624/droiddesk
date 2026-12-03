@@ -172,7 +172,9 @@ AOSP 17 的 `DesktopDisplayModeController` 会在「触控板 + 物理键盘」�
 
 - 模块 APK：`com.droiddesk`（与桌面 Shell 是同一个 APK，不再单独安装）
 - 入口类：`com.droiddesk.lsposed.DroidDeskModule`（`assets/xposed_init`）
-- 作用域：`android`（system_server）
+- 作用域：`android`（system_server，LSPosed UI 中为 **系统框架**）
+- 推荐作用域：manifest `xposedscope` → `@array/xposed_scope`，其中只有 `android`；
+  LSPosed 会映射为 System Framework 并默认勾选
 - 启用后需要重启（或至少重启 system_server/设备）
 - 日志：
 

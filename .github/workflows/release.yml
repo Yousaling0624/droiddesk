@@ -76,8 +76,13 @@ jobs:
           APK=app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
           unzip -l "$APK" | grep -q 'assets/xposed_init'
-          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump xmltree "$APK" \
-            --file AndroidManifest.xml | grep -q 'xposedmodule'
+          MANIFEST="$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump xmltree "$APK" \
+            --file AndroidManifest.xml)"
+          grep -q 'xposedmodule' <<<"$MANIFEST"
+          # Recommended LSPosed scope must stay System Framework.
+          grep -q 'xposedscope' <<<"$MANIFEST"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump resources "$APK" \
+            | grep -A3 'xposed_scope' | grep -q 'android'
 
       - name: Collect APK and checksum
         run: |
@@ -120,9 +125,10 @@ jobs:
             integration, system_server hooks).
           - `SHA256SUMS.txt` — checksum.
 
-          Install the APK, enable the **DroidDesk** module in LSPosed (scope:
-          System Framework), reboot, then use **Settings → 一键配置** inside the
-          app. No adb setup script is required.
+          Install the APK, enable the **DroidDesk** module in LSPosed, confirm
+          the recommended scope **System Framework** (declared in the APK),
+          reboot, then use **Settings → 一键配置** inside the app. No adb setup
+          script is required.
 
           ## Requirements
 

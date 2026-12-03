@@ -57,6 +57,8 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
 - LSPosed 权限 hook 只对 `com.droiddesk` 生效，不得扩大白名单；hook 类只能依赖
   Android framework 与 Xposed API，不得引用 Compose/应用类，保证 system_server 可加载。
 - 单 APK 依赖 `assets/xposed_init` 与 manifest 的 `xposedmodule` 元数据，不要移除。
+- 推荐作用域由 manifest 的 `xposedscope` 指向 `@array/xposed_scope` 声明，内容必须是
+  `android`（LSPosed 会映射为 System Framework）；不要改成 `system` 或加入 Anland 包。
 - 不提交 `local.properties`、`.gradle/`、`build/`、keystore、截图或 adb 抓包。
 - Commit 信息以用户视角描述改动，结尾附：
   `Co-Authored-By: Claude Code <noreply@anthropic.com>`
