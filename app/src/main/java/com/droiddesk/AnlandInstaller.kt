@@ -2,6 +2,7 @@ package com.droiddesk
 
 import android.content.Context
 import android.os.Build
+import android.util.Base64
 import com.droiddesk.linux.DsCli
 import com.droiddesk.linux.ShellUtils
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.UnknownHostException
+import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
 /**
@@ -89,7 +91,7 @@ class AnlandInstaller(private val context: Context) {
                 stageFiles(mapOf("anlandx.tar.gz" to tar))
             }
             copyAnlandxToRuntime(staged)
-            onStep("配置容器会话（首次会安装依赖并编译，可能较久）…")
+            onStep("配置容器会话（会重启容器；首次要装依赖并编译，可能较久）…")
             configureContainer(container, user).getOrThrow()
             Result.success(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -160,7 +162,7 @@ class AnlandInstaller(private val context: Context) {
         if (container.isBlank()) {
             warnings += "未选择 Droidspaces 容器，已跳过容器会话配置"
         } else {
-            onStep("配置容器会话（首次会安装依赖并编译，可能较久）…")
+            onStep("配置容器会话（会重启容器；首次要装依赖并编译，可能较久）…")
             val r = configureContainer(container, user)
             if (r.isSuccess) {
                 containerConfigured = true
@@ -316,8 +318,12 @@ class AnlandInstaller(private val context: Context) {
         if (!r.ok) throw IOException("复制 anlandx 到运行时目录失败：${r.firstError()}")
     }
 
-    private fun configureContainer(container: String, user: String): Result<Unit> {
+    private suspend fun configureContainer(container: String, user: String): Result<Unit> {
         try {
+            // Anland expects the host runtime dir (the daemon's socket dir)
+            // bind-mounted at /run/anland; add it to the Droidspaces config
+            // when the container was created without it.
+            ensureRuntimeMount(container).exceptionOrNull()?.let { return Result.failure(it) }
             if (DsCli.pid(container) <= 0) {
                 val start = DsCli.start(container)
                 if (!start.ok) {
@@ -344,6 +350,82 @@ class AnlandInstaller(private val context: Context) {
             Thread.currentThread().interrupt()
             return Result.failure(IllegalStateException("容器会话配置被中断"))
         }
+    }
+
+    /**
+     * Makes sure the container config bind-mounts the host Anland runtime dir
+     * at [AWL_DEST]. Droidspaces reads `container.config` at start, so a
+     * running container is stopped, the file edited (kept as a `.bak`), and
+     * the container started again. Returns whether the config changed.
+     */
+    private suspend fun ensureRuntimeMount(container: String): Result<Boolean> {
+        val cfg = "${DsCli.CONTAINERS}/$container/container.config"
+        val read = RootShell.exec("cat ${RootShell.quote(cfg)}", 15_000)
+        if (!read.ok) {
+            return Result.failure(
+                IOException("读取容器配置失败（$cfg）：${read.firstError()}")
+            )
+        }
+        val updated = ensureRuntimeBindMount(read.stdout) ?: return Result.success(false)
+
+        val wasRunning = DsCli.pid(container) > 0
+        if (wasRunning) {
+            val stop = DsCli.stop(container)
+            if (!stop.ok) {
+                return Result.failure(
+                    IllegalStateException(
+                        "停止容器失败（需要重启容器才能挂载 /run/anland）：" +
+                            (stop.error ?: stop.stderr.trim().ifEmpty { "exit ${stop.exit}" }),
+                    )
+                )
+            }
+            if (!awaitStopped(container, 90_000)) {
+                return Result.failure(IllegalStateException("容器 $container 停止超时，未修改配置"))
+            }
+        }
+
+        val b64 = Base64.encodeToString(updated.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        val write = RootShell.exec(
+            """
+            set -e
+            CFG=${RootShell.quote(cfg)}
+            [ -f "${'$'}CFG.droiddesk.bak" ] || cp "${'$'}CFG" "${'$'}CFG.droiddesk.bak"
+            echo ${RootShell.quote(b64)} | base64 -d > "${'$'}CFG"
+            """.trimIndent(),
+            30_000,
+        )
+        if (!write.ok) {
+            // No config change was applied; restart the container we stopped.
+            if (wasRunning) runCatching { DsCli.start(container) }
+            return Result.failure(IOException("写入容器配置失败：${write.firstError()}"))
+        }
+
+        val start = DsCli.start(container)
+        if (!start.ok || !DsCli.awaitRunning(container, 120_000)) {
+            // Roll back so a failed start does not leave the container broken.
+            val restore = RootShell.exec(
+                "cp ${RootShell.quote("$cfg.droiddesk.bak")} ${RootShell.quote(cfg)}",
+                30_000,
+            )
+            runCatching { DsCli.stop(container) }
+            if (restore.ok) runCatching { DsCli.start(container) }
+            return Result.failure(
+                IllegalStateException(
+                    "添加 /run/anland 挂载后容器启动失败，已还原配置：" +
+                        (start.error ?: start.stderr.trim().ifEmpty { "启动超时" }),
+                )
+            )
+        }
+        return Result.success(true)
+    }
+
+    private fun awaitStopped(container: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (DsCli.pid(container) <= 0) return true
+            Thread.sleep(1_000)
+        }
+        return DsCli.pid(container) <= 0
     }
 
     private fun containerScript(user: String): String {
@@ -427,11 +509,50 @@ class AnlandInstaller(private val context: Context) {
         private const val STAGE = "/data/local/tmp/droiddesk-anland"
         private const val BUNDLED_DIR = "anland"
         private const val MANIFEST = "SHA256SUMS.txt"
+
+        /** Host runtime dir of the Anland daemon and its container mount point. */
+        internal const val AWL_SOURCE = "/data/local/tmp/awl"
+        internal const val AWL_DEST = "/run/anland"
         private val ASSETS = listOf(
             "anland-wayland.apk",
             "anland-awl.zip",
             "anlandx.tar.gz",
         )
+
+        /**
+         * Adds `bind_mounts=<AWL_SOURCE>:<AWL_DEST>` to a Droidspaces
+         * `container.config`, keeping every other line intact. Returns null
+         * when something is already mounted at [AWL_DEST].
+         */
+        internal fun ensureRuntimeBindMount(config: String): String? {
+            val lines = if (config.isEmpty()) mutableListOf() else config.lines().toMutableList()
+            val isBind = { line: String -> line.substringBefore('=').trim() == "bind_mounts" }
+            val entries = lines.filter(isBind)
+                .flatMap { it.substringAfter('=', "").split(',') }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (entries.any { mountDestination(it) == AWL_DEST }) return null
+
+            val entry = "$AWL_SOURCE:$AWL_DEST"
+            val index = lines.indexOfFirst(isBind)
+            if (index >= 0) {
+                val line = lines[index]
+                lines[index] = if (line.substringAfter('=', "").isBlank()) {
+                    "bind_mounts=$entry"
+                } else {
+                    line.trimEnd() + ",$entry"
+                }
+            } else {
+                // Keep a trailing newline of the original file at the end.
+                val insertAt = if (lines.lastOrNull() == "") lines.size - 1 else lines.size
+                lines.add(insertAt, "bind_mounts=$entry")
+            }
+            return lines.joinToString("\n")
+        }
+
+        /** Destination of a `SRC:DEST[:ro]` bind entry. */
+        internal fun mountDestination(entry: String): String? =
+            entry.split(':', limit = 3).getOrNull(1)?.trim()?.trimEnd('/')
 
         internal fun assetUrl(base: String, name: String): String =
             base.trimEnd('/') + "/" + name

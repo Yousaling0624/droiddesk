@@ -58,6 +58,46 @@ class AnlandInstallerTest {
     }
 
     @Test
+    fun `bind mount is appended to an empty or existing config`() {
+        assertEquals(
+            "bind_mounts=/data/local/tmp/awl:/run/anland",
+            AnlandInstaller.ensureRuntimeBindMount(""),
+        )
+        assertEquals(
+            """
+            name=debian
+            bind_mounts=/srv/www:/var/www:ro,/data/local/tmp/awl:/run/anland
+            rootfs_path=/x.img
+            """.trimIndent() + "\n",
+            AnlandInstaller.ensureRuntimeBindMount(
+                "name=debian\nbind_mounts=/srv/www:/var/www:ro\nrootfs_path=/x.img\n",
+            ),
+        )
+        assertEquals(
+            "name=debian\nbind_mounts=/data/local/tmp/awl:/run/anland\n",
+            AnlandInstaller.ensureRuntimeBindMount("name=debian\n"),
+        )
+    }
+
+    @Test
+    fun `bind mount is left alone when the destination is already mounted`() {
+        assertEquals(
+            null,
+            AnlandInstaller.ensureRuntimeBindMount(
+                "bind_mounts=/data/local/tmp/awl:/run/anland\n",
+            ),
+        )
+        assertEquals(
+            null,
+            AnlandInstaller.ensureRuntimeBindMount(
+                "bind_mounts=/other:/run/anland/:ro\n",
+            ),
+        )
+        assertEquals("/run/anland", AnlandInstaller.mountDestination("/data/local/tmp/awl:/run/anland/:ro"))
+        assertEquals(null, AnlandInstaller.mountDestination("not-a-mount"))
+    }
+
+    @Test
     fun `log tail keeps the last non-empty lines`() {
         assertEquals(
             "b\nc\nd",

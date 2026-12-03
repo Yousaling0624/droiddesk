@@ -42,6 +42,10 @@ droidspaces -n '<name>' run "$(echo <BASE64> | base64 -d)"
 ### 1.3 Anland 相关约定
 
 - 宿主机 `/data/local/tmp/awl` bind mount 到容器 `/run/anland`
+  （Droidspaces `container.config` 的 `bind_mounts`）。应用内安装会检查并自动
+  追加 `bind_mounts=/data/local/tmp/awl:/run/anland`：需要先停止容器，原配置
+  备份为 `container.config.droiddesk.bak`，写入后重新启动；已有同目标挂载时
+  不会改动。也可以用 `droidspaces -B /data/local/tmp/awl:/run/anland start`。
 - 容器内启动环境：
   - `XDG_RUNTIME_DIR=/run/anland`
   - `WAYLAND_DISPLAY=wayland-0`
