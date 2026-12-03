@@ -28,7 +28,9 @@ data class DesktopUiState(
     val section: AppKind? = null,
     val busy: Boolean = false,
     val rootOk: Boolean? = null,
-    val anland: AnlandIntegration.Status? = null,
+    val setup: DeviceSetup.Status? = null,
+    val setupBusy: Boolean = false,
+    val autoSetup: Boolean = false,
     val message: String? = null,
 )
 
@@ -38,9 +40,14 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
     private val androidRepo = AndroidAppRepository(app)
     private val linuxRepo = LinuxRepository(settings)
     private val taskManager = TaskManager(app, settings)
-    private val anland = AnlandIntegration(app)
+    private val deviceSetup = DeviceSetup(app)
 
-    private val _state = MutableStateFlow(DesktopUiState(activeContainer = settings.activeContainer))
+    private val _state = MutableStateFlow(
+        DesktopUiState(
+            activeContainer = settings.activeContainer,
+            autoSetup = settings.autoSetup,
+        )
+    )
     val state: StateFlow<DesktopUiState> = _state.asStateFlow()
 
     private var pollJob: Job? = null
@@ -55,6 +62,14 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
             }
             refreshAll()
             startPolling()
+            if (settings.autoSetup) {
+                val repaired = deviceSetup.repairIfNeeded().getOrDefault(false)
+                if (repaired) {
+                    delay(800)
+                    refreshSetup()
+                    _state.update { it.copy(message = "已自动修复系统集成设置") }
+                }
+            }
         }
     }
 
@@ -85,7 +100,7 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
             }
             refreshLinuxApps()
             refreshTasks()
-            refreshAnland()
+            refreshSetup()
         }
     }
 
@@ -131,9 +146,9 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshAnland() {
+    fun refreshSetup() {
         viewModelScope.launch {
-            _state.update { it.copy(anland = anland.status()) }
+            _state.update { it.copy(setup = deviceSetup.status()) }
         }
     }
 
@@ -230,19 +245,57 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
 
     fun launchEnv(): String = settings.launchEnv
 
-    fun applyAnlandAutoAttach() {
+    /** One tap: freeform + resizable + Anland auto_attach + daemon restart. */
+    fun applySetup() {
+        if (_state.value.setupBusy) return
         viewModelScope.launch {
-            val r = anland.ensureAutoAttach()
+            _state.update { it.copy(setupBusy = true) }
+            val r = deviceSetup.apply()
+            if (r.isSuccess) {
+                // service.sh starts the daemon in the background.
+                delay(1_200)
+                val s = deviceSetup.status()
+                settings.autoSetup = true
+                _state.update {
+                    it.copy(
+                        setupBusy = false,
+                        setup = s,
+                        autoSetup = true,
+                        message = when {
+                            !s.settingsReady -> "freeform 设置写入失败，请检查 root 权限"
+                            !s.anlandConfigured ->
+                                "桌面窗口设置已开启；Anland 未就绪（检查 host APK 与模块）"
+                            !s.daemonRunning -> "配置已写入，Anland daemon 未运行，可重启设备后再试"
+                            else -> "系统集成已开启：freeform + Anland auto_attach"
+                        },
+                    )
+                }
+            } else {
+                _state.update { it.copy(setupBusy = false, message = r.exceptionOrNull()?.message) }
+                refreshSetup()
+            }
+        }
+    }
+
+    fun setAutoSetup(enabled: Boolean) {
+        settings.autoSetup = enabled
+        _state.update { it.copy(autoSetup = enabled) }
+        if (!enabled) return
+        viewModelScope.launch {
+            val r = deviceSetup.repairIfNeeded()
+            if (r.getOrDefault(false)) {
+                delay(800)
+                refreshSetup()
+            }
             _state.update {
                 it.copy(
                     message = if (r.isSuccess) {
-                        "auto_attach 已启用；重启 Anland daemon 后生效"
+                        "启动时自动检查已开启"
                     } else {
                         r.exceptionOrNull()?.message
                     },
                 )
             }
-            refreshAnland()
         }
     }
 }

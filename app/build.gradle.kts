@@ -72,4 +72,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
+
+    // LSPosed provides this at runtime in the hooked process. The same APK is
+    // both the desktop app and the module, so this must stay compileOnly.
+    compileOnly("de.robv.android.xposed:api:82")
 }

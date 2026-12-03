@@ -19,13 +19,20 @@
 - `RootShell`：`su -c` 执行命令，捕获 stdout/stderr，超时保护。
 - `TaskManager`：窗口化启动、任务列表、focus、resize、force-stop。
 - `linux/`：从 anland-shell 移植的 Droidspaces 后端（容器发现、`.desktop` 解析、启动环境）。
-- `SettingsStore`：容器名、启动用户、默认窗口 bounds、自定义环境变量。
+- `SettingsStore`：容器名、启动用户、默认窗口 bounds、自定义环境变量、启动时自动修复。
+- `DeviceSetup`：应用内执行 `settings put` / Anland 配置写入 / daemon 重启，并提供状态检测；
+  与 `scripts/setup-device.sh` 等价，日常用户不需要 adb。
 
 第一版中任务栏是 HOME Activity 的一部分。后续会改成 `TYPE_APPLICATION_OVERLAY` 的系统悬浮层，保证窗口最大化时仍可见。
 
-### 2.2 `privileged` — LSPosed 模块
+### 2.2 `app/.../lsposed` — 内置 LSPosed 模块
 
-作用域：`android`（system_server）。
+LSPosed 模块与桌面 Shell 是**同一个 APK**（`com.droiddesk`）。manifest 中的
+`xposedmodule` 元数据和 `assets/xposed_init` 让 LSPosed 识别它；hook 类只依赖
+Android framework / Xposed API，不引用 Compose，因此可以在 system_server 中加载。
+
+作用域：`android`（system_server）。模块启用仍需用户在 LSPosed Manager 中手动勾选
+并重启；这是 LSPosed 的安全边界，应用内一键配置无法代替。
 
 第一版 hook：
 
@@ -142,7 +149,9 @@ Chromium/Electron 拒绝 root 运行，因此默认使用容器内第一个非 r
 
 - Droidspaces 是特权容器运行时，不是安全沙箱。不要在容器里运行不受信任代码。
 - LSPosed 权限放行只针对 DroidDesk 的 UID；但 DroidDesk 本身拥有 root 能力，因此 DroidDesk 的代码/更新必须可信。
-- `scripts/setup-device.sh` 会修改系统设置和 Anland 配置，执行前请阅读。
+- 应用内「一键配置」与 `scripts/setup-device.sh` 都会修改系统设置和 Anland 配置；
+  会重启 Anland daemon（现有 Linux 窗口关闭）。
+- LSPosed 模块授权无法由应用自动完成，必须由用户在 LSPosed Manager 中启用并重启。
 - 不把 `su` 密码、签名密钥、设备序列号提交到仓库。
 
 ## 7. 待验证清单

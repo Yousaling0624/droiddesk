@@ -18,4 +18,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "DroidDesk"
 include(":app")
-include(":privileged")

@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -84,6 +85,11 @@ fun DesktopScreen(vm: DesktopViewModel) {
         val msg = state.message ?: return@LaunchedEffect
         snackbar.showSnackbar(msg)
         vm.consumeMessage()
+    }
+
+    // Re-check root/Anland state whenever the settings sheet is opened.
+    LaunchedEffect(settingsOpen) {
+        if (settingsOpen) vm.refreshSetup()
     }
 
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
@@ -210,7 +216,11 @@ private fun Header(state: DesktopUiState, onRefresh: () -> Unit, onSettings: () 
         Spacer(Modifier.width(20.dp))
         StatusPill("ROOT", state.rootOk == true)
         Spacer(Modifier.width(6.dp))
-        StatusPill("ANLAND", state.anland?.daemonRunning == true)
+        StatusPill("ANLAND", state.setup?.daemonRunning == true)
+        if (state.setup?.hookActive == true) {
+            Spacer(Modifier.width(6.dp))
+            StatusPill("HOOK", true)
+        }
         Spacer(Modifier.weight(1f))
         TextButton(onClick = onRefresh) { Text("刷新") }
         TextButton(onClick = onSettings) { Text("设置") }
@@ -544,7 +554,7 @@ private fun SettingsDialog(state: DesktopUiState, viewModel: DesktopViewModel, o
         title = { Text("DroidDesk 设置") },
         text = {
             Column(
-                Modifier.height(360.dp).verticalScroll(rememberScrollState()),
+                Modifier.height(430.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("容器", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
@@ -569,20 +579,52 @@ private fun SettingsDialog(state: DesktopUiState, viewModel: DesktopViewModel, o
                     TextButton(onClick = viewModel::refreshAll) { Text("刷新") }
                 }
 
-                Text("Anland", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                val a = state.anland
-                Text(
-                    buildString {
-                        append("host APK: ").append(if (a?.hostApk == true) "OK" else "缺失")
-                        append(" · daemon: ").append(if (a?.daemonRunning == true) "运行" else "未运行")
-                        append(" · auto_attach: ").append(if (a?.autoAttach == true) "开" else "关")
-                    },
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                TextButton(onClick = viewModel::applyAnlandAutoAttach) {
-                    Text("启用 Anland auto_attach（需重启 daemon）")
+                Text("系统集成", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                val s = state.setup
+                if (s == null) {
+                    Text("正在检测…", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        SetupLine("freeform 支持", s.freeform)
+                        SetupLine("可缩放 Activity", s.forceResizable)
+                        SetupLine("Anland host APK", s.hostApk)
+                        SetupLine("Anland auto_attach", s.autoAttach)
+                        SetupLine("Anland daemon", s.daemonRunning)
+                        SetupLine("Droidspaces", s.droidspaces)
+                        SetupLine(
+                            "LSPosed hook",
+                            s.hookActive,
+                            if (s.hookActive) "已激活" else "未检测到",
+                        )
+                    }
                 }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(onClick = viewModel::applySetup, enabled = !state.setupBusy) {
+                        Text(if (state.setupBusy) "配置中…" else "一键配置")
+                    }
+                    TextButton(onClick = viewModel::refreshSetup) { Text("重新检测") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = state.autoSetup,
+                        onCheckedChange = viewModel::setAutoSetup,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("启动时自动检查并修复", fontSize = 11.sp)
+                }
+                Text(
+                    "一键配置会写入 freeform / auto_attach 并重启 Anland daemon，现有 Linux 窗口会关闭。",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "首次安装仍需在 LSPosed 中启用 DroidDesk 模块（作用域：系统框架）并重启；LSPosed 的模块授权不能由应用自身代替。",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 Text("启动用户（空 = 容器内第一个非 root 用户）", fontSize = 11.sp)
                 OutlinedTextField(
@@ -621,4 +663,24 @@ private fun SettingsDialog(state: DesktopUiState, viewModel: DesktopViewModel, o
             TextButton(onClick = onDismiss) { Text("关闭") }
         },
     )
+}
+
+@Composable
+private fun SetupLine(label: String, ok: Boolean, detail: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(6.dp).clip(CircleShape)
+                .background(if (ok) Good else Bad)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+        if (detail != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                detail,
+                fontSize = 10.sp,
+                color = if (ok) Good else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

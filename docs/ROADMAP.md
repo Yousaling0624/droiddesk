@@ -2,12 +2,12 @@
 
 ## M0 — 项目骨架（当前）
 
-- [x] Gradle 多模块：`:app`、`:privileged`
+- [x] 单 APK：桌面 Shell + LSPosed 模块（manifest 元数据 + `assets/xposed_init`）
 - [x] Compose 桌面 Shell：应用网格、Android/Linux 分组、任务栏
 - [x] root 命令层：`am` 窗口化启动、任务列表、resize/focus
 - [x] Droidspaces `.desktop` 读取与启动
-- [x] LSPosed 模块骨架
-- [x] 设备初始化脚本
+- [x] 应用内一键配置 + 启动时自动修复
+- [x] adb / headless 初始化脚本（备用）
 - [ ] 真机编译/安装验证
 
 ## M1 — 真机可用

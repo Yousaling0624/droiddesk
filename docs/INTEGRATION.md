@@ -95,8 +95,11 @@ droidspaces -n '<name>' run "$(echo <BASE64> | base64 -d)"
 - 修改后需要重启 daemon（或重启设备）：
 
 ```sh
-su -c 'pkill -f waylandbridge; sh /data/adb/modules/anland-awl/service.sh'
+su -c 'pkill -f "[w]aylandbridge"; sh /data/adb/modules/anland-awl/service.sh'
 ```
+
+DroidDesk 设置里的 **一键配置** 会写入上面这些值并重启 daemon；`scripts/setup-device.sh`
+只是 adb / headless 备用路径。
 
 ### 2.3 daemon attach 命令
 
@@ -167,7 +170,8 @@ AOSP 17 的 `DesktopDisplayModeController` 会在「触控板 + 物理键盘」�
 
 ## 4. LSPosed
 
-- 模块包名：`com.droiddesk.lsposed`
+- 模块 APK：`com.droiddesk`（与桌面 Shell 是同一个 APK，不再单独安装）
+- 入口类：`com.droiddesk.lsposed.DroidDeskModule`（`assets/xposed_init`）
 - 作用域：`android`（system_server）
 - 启用后需要重启（或至少重启 system_server/设备）
 - 日志：

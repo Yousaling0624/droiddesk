@@ -26,6 +26,19 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.DroidDesk">
 
+        <!-- The desktop shell doubles as its own LSPosed module. One APK:
+             the normal launcher UI plus the system_server hooks. LSPosed
+             loads assets/xposed_init only in its configured scopes. -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="DroidDesk：任务权限放行 + Anland 窗口 freeform" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+
         <!-- Home / launcher entry. DroidDesk is both the desktop and a normal
              launcher so it can be started during development. -->
         <activity

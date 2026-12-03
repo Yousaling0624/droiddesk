@@ -19,13 +19,14 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
 | --- | --- |
 | `app/` | Kotlin + Compose 桌面 Shell、root 命令层、Droidspaces/Anland 集成 |
 | `app/src/main/java/com/droiddesk/linux/` | 移植自 anland-shell 的后端代码（GPL-3.0） |
-| `privileged/` | Java LSPosed 模块（Xposed API 82） |
-| `scripts/` | 构建、部署、设备初始化 |
+| `app/src/main/java/com/droiddesk/lsposed/` | 内置 LSPosed 模块（Java + Xposed API 82，与桌面共用 APK） |
+| `app/src/main/java/com/droiddesk/DeviceSetup.kt` | 应用内一键配置与状态检测 |
+| `scripts/` | 构建、部署、adb 备用初始化 |
 | `docs/` | 架构、集成、路线图 |
 
 ## 迭代与发布
 
-- 改动范围：`app/`、`privileged/`、`scripts/`、`docs/`、构建配置
+- 改动范围：`app/`、`scripts/`、`docs/`、构建配置
 - 验证命令：
   ```bash
   export JAVA_HOME="$HOME/.local/share/jdk-21"
@@ -34,12 +35,13 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
   ```
 - 纯逻辑（解析、边界计算、状态转换）必须放在可单测的类中并补单测；
   不删除、跳过或削弱已有测试。
-- 部署：`scripts/deploy.sh` 安装 debug APK；`scripts/setup-device.sh` 配置设备。
+- 部署：`scripts/deploy.sh` 安装 debug APK；设备配置优先用应用内「一键配置」，
+  `scripts/setup-device.sh` 仅作 adb / headless 备用。LSPosed 模块授权必须由用户手动完成。
 - 发布：push `main` → `.github/workflows/release.yml` → GitHub Actions 构建并发布
   prerelease（`v0.1.<run_number>`）
 - 版本：CI 注入 `0.1.<run_number>`；禁止手改版本号、手打 tag、手写 Release
-- 产物：`DroidDesk-<version>.apk`、`DroidDesk-LSPosed-<version>.apk`、`SHA256SUMS.txt`
-- CI 触发路径：`app/**`、`privileged/**`、Gradle 配置、workflow 自身；纯文档改动不发版
+- 产物：`DroidDesk-<version>.apk`（单 APK：桌面 + LSPosed 模块）、`SHA256SUMS.txt`
+- CI 触发路径：`app/**`、Gradle 配置、workflow 自身；纯文档改动不发版
 - 签名：keystore 与密码只存在 GitHub Actions secrets
   （`DROIDDESK_KEYSTORE_BASE64`、`DROIDDESK_KEYSTORE_PASSWORD`），
   本地没有这些环境变量时只构建 debug 包，不生成可发布签名
@@ -52,7 +54,9 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
 - 用户可见文案用中文；日志/异常信息给出下一步操作，而不只是错误码。
 - 不新增运行时依赖或框架（尤其是窗口管理器、Compose 之外的 UI 框架）。
 - root 命令必须经由 `RootShell`，并保持参数引用（`RootShell.quote`），不要拼接未转义输入。
-- LSPosed 权限 hook 只对 `com.droiddesk` 生效，不得扩大白名单。
+- LSPosed 权限 hook 只对 `com.droiddesk` 生效，不得扩大白名单；hook 类只能依赖
+  Android framework 与 Xposed API，不得引用 Compose/应用类，保证 system_server 可加载。
+- 单 APK 依赖 `assets/xposed_init` 与 manifest 的 `xposedmodule` 元数据，不要移除。
 - 不提交 `local.properties`、`.gradle/`、`build/`、keystore、截图或 adb 抓包。
 - Commit 信息以用户视角描述改动，结尾附：
   `Co-Authored-By: Claude Code <noreply@anthropic.com>`

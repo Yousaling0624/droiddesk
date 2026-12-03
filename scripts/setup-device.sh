@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Headless fallback for first-time provisioning over adb.
+# Normal installs no longer need this: DroidDesk -> Settings -> "一键配置"
+# runs the same steps in-app through su.
 set -euo pipefail
 
 RESTART_ANLAND=1
@@ -72,7 +75,8 @@ if adb shell su -c 'test -d /data/adb/modules/anland-awl'; then
   '
   if [ "$RESTART_ANLAND" = 1 ]; then
     echo "restarting anland daemon..."
-    adb shell su -c 'pkill -f waylandbridge 2>/dev/null; sh /data/adb/modules/anland-awl/service.sh' || true
+    # [w] prevents pkill from matching the shell that runs this command.
+    adb shell su -c 'pkill -f "[w]aylandbridge" 2>/dev/null; sh /data/adb/modules/anland-awl/service.sh' || true
   else
     echo "daemon not restarted (--no-restart); auto_attach applies on next start"
   fi
@@ -85,7 +89,8 @@ echo "== done =="
 cat <<'EOF'
 Next:
   - Install DroidDesk: scripts/deploy.sh
-  - Enable the LSPosed module in LSPosed Manager, then reboot.
+  - Enable the DroidDesk module in LSPosed Manager, then reboot.
+  - Open DroidDesk -> Settings -> "一键配置" (same steps, no adb needed).
   - If crDroid does not enter desktop mode on its own, test:
       adb shell su -c 'setprop persist.wm.debug.force_desktop_first_on_default_display_for_testing true'
       adb reboot

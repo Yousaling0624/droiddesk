@@ -20,6 +20,11 @@ class SettingsStore(context: Context) {
         get() = sp.getString("launch_env", "").orEmpty()
         set(value) = sp.edit().putString("launch_env", value).apply()
 
+    /** Re-apply missing freeform / Anland settings when the shell starts. */
+    var autoSetup: Boolean
+        get() = sp.getBoolean("auto_setup", false)
+        set(value) = sp.edit().putBoolean("auto_setup", value).apply()
+
     fun boundsFor(key: String): Rect? {
         val raw = sp.getString("bounds.$key", null) ?: return null
         val p = raw.split(',').mapNotNull { it.toIntOrNull() }

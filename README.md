@@ -19,8 +19,9 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 - [x] Android 应用窗口化启动（`am start --windowingMode 5` + `am task resize`）
 - [x] 运行中窗口列表 / 聚焦 / 缩放（`am stack list`、`am task`）
 - [x] Droidspaces 容器与 Linux `.desktop` 应用读取、启动（移植自 anland-shell）
-- [x] LSPosed 模块骨架：任务权限放行 + Anland 窗口强制 freeform
-- [x] 设备初始化脚本（freeform、Anland auto_attach、安装部署）
+- [x] 单 APK：桌面 Shell 与 LSPosed 模块合并（任务权限放行 + Anland 强制 freeform）
+- [x] 应用内「一键配置」：freeform、可缩放 Activity、Anland auto_attach、daemon 重启
+- [x] 设备初始化脚本保留为 adb / headless 备用路径
 - [x] `assembleDebug` 构建通过（AGP 9.5.0 / Kotlin Compose plugin 2.2.10 / Gradle 9.8.2 / SDK 37）
 - [ ] 真机联调：Anland 窗口与任务栏的映射、图标、关闭/最小化
 - [ ] 自绘窗口标题栏 / 窗口贴边 / 多桌面
@@ -32,9 +33,8 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 
 | 文件 | 用途 |
 | --- | --- |
-| `DroidDesk-<version>.apk` | 桌面 Shell（必需） |
-| `DroidDesk-LSPosed-<version>.apk` | LSPosed 模块（必需） |
-| `SHA256SUMS.txt` | 两个 APK 的 SHA-256 校验和 |
+| `DroidDesk-<version>.apk` | 桌面 Shell + LSPosed 模块（只需这一个） |
+| `SHA256SUMS.txt` | APK 的 SHA-256 校验和 |
 
 前置条件：
 
@@ -45,11 +45,14 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 
 安装步骤：
 
-1. 下载并安装两个 APK，在 LSPosed 中启用 **DroidDesk** 模块，重启设备。
-2. 把仓库里的 `scripts/` 复制到设备，或直接用 adb 执行 `scripts/setup-device.sh`
-   （开启 freeform / 可缩放 Activity、把 Anland `auto_attach` 设为 1）。
-3. 打开 DroidDesk，在设置里选择 Droidspaces 容器、运行用户和环境变量。
-4. 从应用抽屉启动 Android 或 Linux 应用，窗口会以 freeform Task 出现。
+1. 下载并安装 `DroidDesk-<version>.apk`（同时是桌面和 LSPosed 模块）。
+2. 在 LSPosed 中启用 **DroidDesk**，作用域勾选 **系统框架**，重启设备。
+   LSPosed 的模块授权属于安全边界，应用无法替用户打开，但只需做一次。
+3. 打开 DroidDesk → 设置 → **一键配置**。应用会通过 root 写入
+   freeform / 可缩放 Activity / Anland `auto_attach=1`，并重启 Anland daemon。
+   无需 adb，也无需 `setup-device.sh`。
+4. 在设置里选择 Droidspaces 容器、运行用户和环境变量。
+5. 从应用抽屉启动 Android 或 Linux 应用，窗口会以 freeform Task 出现。
 
 > [!WARNING]
 > 当前是 alpha 版本：CI 已验证单测、lint、签名和构建，但尚未在目标真机上完成运行时验证。
@@ -66,9 +69,9 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 │ freeform Task             │ Anland host Activity          │
 │ （Android 17 Desktop）     │ （每个 Wayland toplevel 一个） │
 ├───────────────────────────┴──────────────────────────────┤
-│ root 命令层：am / droidspaces / Anland 配置                 │
+│ root 命令层：am / droidspaces / Anland 配置 / 一键配置      │
 ├──────────────────────────────────────────────────────────┤
-│ LSPosed：任务权限、强制 freeform、隐藏 API / 后续装饰 hook  │
+│ LSPosed（与桌面同一个 APK）：任务权限、强制 freeform、hook  │
 ├──────────────────────────────────────────────────────────┤
 │ Android 17 WindowManager / SurfaceFlinger                 │
 └──────────────────────────────────────────────────────────┘
@@ -92,8 +95,9 @@ Linux 应用链路：
 | --- | --- |
 | `app/` | 桌面 Shell（Kotlin + Compose） |
 | `app/.../linux/` | 移植自 anland-shell 的 Droidspaces / `.desktop` 后端 |
-| `privileged/` | LSPosed 模块（Java + Xposed API 82） |
-| `scripts/` | 构建、部署、设备初始化 |
+| `app/.../lsposed/` | 内置 LSPosed 模块（Java + Xposed API 82） |
+| `app/.../DeviceSetup.kt` | 应用内一键配置（替代 setup-device.sh） |
+| `scripts/` | 构建、部署、adb 备用初始化 |
 | `docs/` | 架构、集成与路线图 |
 
 ## 构建
@@ -116,10 +120,7 @@ export ANDROID_HOME="$HOME/android-sdk"
 ./gradlew assembleDebug
 ```
 
-调试产物：
-
-- `app/build/outputs/apk/debug/app-debug.apk`
-- `privileged/build/outputs/apk/debug/privileged-debug.apk`
+调试产物：`app/build/outputs/apk/debug/app-debug.apk`（单 APK，同时包含桌面与 hook）。
 
 ### CI 发布流程
 
@@ -135,17 +136,21 @@ export ANDROID_HOME="$HOME/android-sdk"
 
 ## 设备初始化
 
-```bash
-scripts/setup-device.sh          # 检查环境、开启 freeform、配置 Anland
-scripts/deploy.sh                # 安装两个 APK 并启动桌面
-```
-
-初始化脚本会修改以下全局设置/配置，请先阅读脚本：
+常规安装不需要电脑：在 DroidDesk 设置里点 **一键配置** 即可。它等价于：
 
 - `enable_freeform_support=1`
 - `force_resizable_activities=1`
 - Anland `config.json` 的 `auto_attach=1`（让 Linux 窗口自动出现在 Android 任务栈）
-- 可选：把 DroidDesk 设为默认 HOME
+- 重启 `waylandbridge` daemon
+
+设置里可以打开「启动时自动检查并修复」；应用每次启动只补写缺失项。
+
+adb 备用路径（headless / 首次批量部署）：
+
+```bash
+scripts/deploy.sh                # 安装 APK 并启动桌面
+scripts/setup-device.sh          # 可选：不打开应用时直接配置设备
+```
 
 ## 上游项目
 
