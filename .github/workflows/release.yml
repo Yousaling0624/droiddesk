@@ -151,8 +151,7 @@ jobs:
           - `anland-awl.zip` — Anland 6.x KernelSU/SukiSU root module
             (`waylandbridge` daemon + PulseAudio bridge).
           - `anlandx.tar.gz` — in-container Anland session (anland-session,
-            Xwayland, mini-wm); extract and run `setupanlandx.sh` in the
-            container.
+            Xwayland, mini-wm); installed automatically by the one-tap setup.
           - `anland-awllib.aar` — Anland client library for window
             list/events/hosting (used by future DroidDesk integration).
           - `ANLAND_VERSION.txt`, `SHA256SUMS.txt` — build provenance and
@@ -163,13 +162,19 @@ jobs:
           1. Install `DroidDesk-<version>.apk`, enable the **DroidDesk** module
              in LSPosed, confirm the recommended scope **System Framework**
              (declared in the APK), and reboot.
-          2. Flash `anland-awl.zip` in KernelSU/SukiSU and reboot (this provides
-             `/data/adb/modules/anland-awl` and the `waylandbridge` daemon).
-          3. Install `anland-wayland.apk`.
-          4. Inside the Linux container:
-             `tar xzf anlandx.tar.gz && bash anlandx/setupanlandx.sh`.
-          5. Open DroidDesk → Settings → **一键配置**.
-             No adb setup script is required.
+          2. Open DroidDesk → Settings → **一键安装并配置**. The app downloads
+             the attached Anland components, verifies `SHA256SUMS.txt`, then:
+             installs `com.anlandnext`, flashes `anland-awl.zip` through
+             KernelSU/SukiSU/Magisk/APatch, configures the selected container
+             with `anlandx`, and writes freeform / `auto_attach=1`.
+          3. Reboot when the app shows **重启设备以生效** (the root module needs
+             it to load SELinux and its boot service).
+          4. After reboot, select the container/user and launch apps. If
+             `auto_attach` did not apply yet, tap **一键配置** once more.
+
+          Manual fallback (offline/recovery): flash `anland-awl.zip`, install
+          `anland-wayland.apk`, extract `anlandx.tar.gz` in the container and
+          run `bash anlandx/setupanlandx.sh`, then use **一键配置**.
 
           The Anland APK is signed with a DroidDesk-maintained stable key so
           successive releases upgrade-install over each other. Installing over
@@ -182,8 +187,9 @@ jobs:
             MateBook E Go running crDroid, Android 17, mainline Linux kernel).
           - Root access (KernelSU / SukiSU recommended) and LSPosed.
           - Droidspaces with a Linux container.
-          - Anland 6.x components from this release.
-          - The in-app **一键配置** button enables freeform/resizable and sets
+          - Anland 6.x components from this release (the app installs them).
+          - The in-app **一键安装并配置** downloads and verifies the components,
+            flashes the root module, enables freeform/resizable and sets
             `auto_attach=1`; `scripts/setup-device.sh` remains as a headless
             fallback.
 

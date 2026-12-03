@@ -1,6 +1,7 @@
 package com.droiddesk
 
 import android.content.Context
+import android.os.Build
 import com.droiddesk.linux.DsCli
 import com.droiddesk.linux.ShellUtils
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,13 @@ class AnlandInstaller(private val context: Context) {
         onStep: (String) -> Unit,
         onProgress: (Float) -> Unit,
     ): Result<Outcome> = withContext(Dispatchers.IO) {
-        runCatching { doInstall(container, user, onStep, onProgress) }
+        try {
+            Result.success(doInstall(container, user, onStep, onProgress))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
     }
 
     private suspend fun doInstall(
@@ -59,6 +66,9 @@ class AnlandInstaller(private val context: Context) {
         onStep: (String) -> Unit,
         onProgress: (Float) -> Unit,
     ): Outcome {
+        if (Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
+            throw IOException("Anland 组件仅提供 arm64-v8a 构建，当前设备 ABI 为 ${Build.SUPPORTED_ABIS.joinToString()}")
+        }
         val work = File(context.cacheDir, "anland-install").apply { mkdirs() }
         work.listFiles()?.forEach { it.deleteRecursively() }
 
