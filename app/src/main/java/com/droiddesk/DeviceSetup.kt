@@ -91,6 +91,15 @@ class DeviceSetup(private val context: Context) {
         }
     }
 
+    /** Re-runs only the in-container session setup after a failed install step. */
+    suspend fun configureContainerSession(
+        container: String,
+        user: String,
+        onStep: (String) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        installer.configureContainerSession(container, user, onStep)
+    }
+
     /** Reboots the device after the Anland module has been flashed. */
     suspend fun reboot(): Result<Unit> = withContext(Dispatchers.IO) {
         val r = RootShell.exec("reboot || svc power reboot", 10_000)

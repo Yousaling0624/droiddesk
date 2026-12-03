@@ -256,8 +256,11 @@ headless 场景请从 Release 手动取 `anland-awl.zip` / `anland-wayland.apk`�
 - 校验失败：Release 的 `SHA256SUMS.txt` 与文件不一致，安装会中止（不会执行 root）。
 - 刷模块失败：确认 root 管理器是 KernelSU/SukiSU（`ksud`）、Magisk 或 APatch；
   Magisk/APatch 的模块兼容性未在真机验证。
-- 容器会话失败：检查容器是否已创建、是否 Debian/Ubuntu、能否 `apt-get update`；
-  主机侧 APK/模块仍然已安装，可稍后重试。
+- 容器会话失败：检查容器是否已创建、是否 Debian/Ubuntu、能否 `apt-get update`。
+  `anland-session` 是 systemd 用户服务：容器的 PID 1 必须是 systemd
+  （用 `droidspaces --config ... start` 启动，而不是 `run` 进 shell），并且容器内
+  有 `libpam-systemd`。设置页出现「容器内未安装 anland-session」时可以点
+  **重试配置容器会话**，只重跑容器步骤并显示日志尾部；主机侧 APK/模块保留。
 - 安装后仍未生效：root 模块需要重启；重启后再点一次 **一键配置**。
 
 ### 设置里 Anland 相关项一直是红色

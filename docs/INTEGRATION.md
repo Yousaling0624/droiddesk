@@ -107,14 +107,21 @@ DroidDesk 维护的 fork：<https://github.com/Yousaling0624/anland>
    `apd module install`，并检查 `/data/adb/modules/anland-awl/module.prop`。
 6. 把 `anlandx.tar.gz` 复制到 `/data/local/tmp/awl/`（容器内 `/run/anland/`）。
 7. 如果选中了容器：必要时启动容器，在容器内选择桌面用户（设置里的启动用户，
-   或第一个 UID 1000–59999），安装 Debian/Ubuntu 构建依赖，解压 anlandx，
-   以该用户运行 `setupanlandx.sh`。非 Debian/Ubuntu 或失败只记为警告。
+   或第一个 UID 1000–59999），安装 Debian/Ubuntu 构建依赖（含 `libpam-systemd`），
+   解压 anlandx，以该用户运行 `setupanlandx.sh`。非 Debian/Ubuntu、容器 PID 1
+   不是 systemd 或 setup 失败时只记为警告，并保留日志尾部供设置页显示。
+   容器内失败可以在设置页点「重试配置容器会话」单独重跑，不必重装主机组件。
 8. 调用 `DeviceSetup.apply()` 写 freeform / `auto_attach` 并尝试启动 daemon。
 9. 返回 `rebootRequired=true`；设置页显示「重启设备以生效」。
 
 容器依赖（gcc、libx11-dev、libxcomposite-dev、xwayland、libcap-dev、meson、
-ninja-build 等）会自动 `apt-get install`；`apt-get build-dep` 在缺少 `deb-src`
-时会被忽略。GPU 专用 mesa 包需要按发行版选择，暂不自动下载。
+ninja-build、libpam-systemd 等）会自动 `apt-get install`；`apt-get build-dep`
+在缺少 `deb-src` 时会被忽略。GPU 专用 mesa 包需要按发行版选择，暂不自动下载。
+
+`anland-session` 是 systemd **用户**服务：容器必须由 systemd 作为 PID 1 启动
+（用 `droidspaces --config ... start`，不要用 `run` 直接进 shell），并且
+`libpam-systemd` 可用。缺少这些时设置页会显示「容器内未安装 anland-session」，
+点「重试配置容器会话」会重新执行并显示容器日志尾部。
 
 ### 2.1.2 版本差异（重要）
 

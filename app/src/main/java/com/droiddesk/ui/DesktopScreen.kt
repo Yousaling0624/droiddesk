@@ -695,6 +695,19 @@ private fun SettingsDialog(state: DesktopUiState, viewModel: DesktopViewModel, o
                         )
                     }
                 }
+                state.anlandWarning?.let { warning ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "上次 Anland 安装未完成：$warning",
+                            fontSize = 10.sp,
+                            color = Bad,
+                        )
+                        TextButton(
+                            onClick = viewModel::retryContainerSession,
+                            enabled = !state.anlandBusy && !state.setupBusy,
+                        ) { Text("重试配置容器会话") }
+                    }
+                }
                 Text(
                     "一键安装会使用 APK 内置的 Anland 组件（无需联网）：安装 host APK、" +
                         "刷入 root 模块并配置容器会话（需要 root + KernelSU/SukiSU/Magisk）。" +

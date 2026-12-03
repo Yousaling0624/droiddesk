@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.droiddesk.linux.ContainerState
+import com.droiddesk.linux.DsCli
 import com.droiddesk.model.AppKind
 import com.droiddesk.model.LaunchableApp
 import com.droiddesk.model.WindowTask
@@ -34,6 +35,8 @@ data class DesktopUiState(
     val anlandStep: String? = null,
     val anlandProgress: Float? = null,
     val anlandReboot: Boolean = false,
+    /** Container-session failure that must stay visible after the toast goes. */
+    val anlandWarning: String? = null,
     val autoSetup: Boolean = false,
     val message: String? = null,
 )
@@ -152,7 +155,36 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshSetup() {
         viewModelScope.launch {
-            _state.update { it.copy(setup = deviceSetup.status()) }
+            val status = deviceSetup.status()
+            _state.update { it.copy(setup = status) }
+            if (status.hostApk && status.moduleDir) checkContainerSession()
+        }
+    }
+
+    /**
+     * A green host-side status does not mean Linux apps can start: the
+     * in-container anland-session is a separate systemd user service. Surface
+     * its absence so Settings can offer the container-only retry.
+     */
+    private fun checkContainerSession() {
+        val container = _state.value.activeContainer
+        if (container.isBlank()) return
+        viewModelScope.launch {
+            val installed = withContext(Dispatchers.IO) {
+                if (DsCli.pid(container) <= 0) null
+                else DsCli.anlandxInstalled(container, settings.launchUser)
+            }
+            _state.update {
+                it.copy(
+                    anlandWarning = when {
+                        installed == null -> it.anlandWarning
+                        installed -> it.anlandWarning
+                            ?.takeUnless { w -> w.contains("anland-session") }
+                        else -> it.anlandWarning
+                            ?: "容器内未安装 anland-session（Linux 应用需要它）"
+                    },
+                )
+            }
         }
     }
 
@@ -329,17 +361,57 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
             )
             val s = deviceSetup.status()
             if (r.isSuccess) settings.autoSetup = true
+            val outcome = r.getOrNull()
             _state.update {
                 it.copy(
                     anlandBusy = false,
                     anlandStep = null,
                     anlandProgress = null,
-                    anlandReboot = r.getOrNull()?.rebootRequired ?: false,
+                    anlandReboot = outcome?.rebootRequired ?: false,
+                    anlandWarning = r.fold(
+                        onSuccess = { o -> o.warnings.joinToString("；").ifBlank { null } },
+                        onFailure = { e -> "Anland 安装失败：${e.message}" },
+                    ),
                     setup = s,
                     autoSetup = settings.autoSetup,
                     message = r.fold(
                         onSuccess = { o -> o.summary() },
                         onFailure = { e -> "Anland 安装失败：${e.message}" },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Retries only the container session step after a partial install. */
+    fun retryContainerSession() {
+        if (_state.value.anlandBusy || _state.value.setupBusy) return
+        val container = _state.value.activeContainer
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    anlandBusy = true,
+                    anlandStep = "配置容器会话…",
+                    anlandProgress = null,
+                    message = null,
+                )
+            }
+            val r = deviceSetup.configureContainerSession(
+                container = container,
+                user = settings.launchUser,
+                onStep = { step -> _state.update { it.copy(anlandStep = step) } },
+            )
+            val s = deviceSetup.status()
+            _state.update {
+                it.copy(
+                    anlandBusy = false,
+                    anlandStep = null,
+                    anlandProgress = null,
+                    setup = s,
+                    anlandWarning = r.exceptionOrNull()?.message,
+                    message = r.fold(
+                        onSuccess = { "容器会话已配置，可以直接启动 Linux 应用" },
+                        onFailure = { e -> "容器会话配置失败：${e.message}" },
                     ),
                 )
             }

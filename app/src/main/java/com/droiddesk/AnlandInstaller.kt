@@ -65,6 +65,40 @@ class AnlandInstaller(private val context: Context) {
         }
     }
 
+    /**
+     * Re-runs only the in-container anlandx setup (dependencies + session
+     * service), leaving the host APK and root module untouched. Settings uses
+     * this when the container step of [install] failed.
+     */
+    suspend fun configureContainerSession(
+        container: String,
+        user: String,
+        onStep: (String) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            if (container.isBlank()) throw IOException("未选择 Droidspaces 容器")
+            val work = File(context.cacheDir, "anland-install").apply { mkdirs() }
+            val tar = File(work, "anlandx.tar.gz")
+            val staged = "$STAGE/anlandx.tar.gz"
+            if (copyBundled("anlandx.tar.gz", tar)) {
+                onStep("准备容器会话包…")
+                stageFiles(mapOf("anlandx.tar.gz" to tar))
+            } else if (!RootShell.exec("test -s ${RootShell.quote(staged)}", 15_000).ok) {
+                onStep("下载容器会话包…")
+                download("anlandx.tar.gz", tar, null)
+                stageFiles(mapOf("anlandx.tar.gz" to tar))
+            }
+            copyAnlandxToRuntime(staged)
+            onStep("配置容器会话（首次会安装依赖并编译，可能较久）…")
+            configureContainer(container, user).getOrThrow()
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
     private suspend fun doInstall(
         container: String,
         user: String,
@@ -300,7 +334,9 @@ class AnlandInstaller(private val context: Context) {
             }.orEmpty()
             val r = DsCli.runSh(container, containerScript(safeUser), 30 * 60_000)
             if (r.ok) return Result.success(Unit)
-            val detail = r.error
+            // The script logs to /tmp/droiddesk-anlandx.log and prints its tail
+            // on stdout, so the actionable error is there, not on stderr.
+            val detail = r.error ?: logTail(r.stdout)
                 ?: r.stderr.trim().lineSequence().lastOrNull { it.isNotBlank() }
                 ?: "exit ${r.exit}"
             return Result.failure(IllegalStateException(detail))
@@ -332,13 +368,22 @@ class AnlandInstaller(private val context: Context) {
               [ -n "${'$'}U" ] || { echo "容器内没有可用的桌面用户"; exit 1; }
               H=${'$'}(getent passwd "${'$'}U" | cut -d: -f6)
               [ -n "${'$'}H" ] && [ -d "${'$'}H" ] || { echo "用户 ${'$'}U 的 home 不存在"; exit 1; }
+              # anland-session is a systemd user service: without systemd as
+              # PID 1 there is no user manager to enable/start it.
+              if [ "${'$'}(ps -p 1 -o comm= 2>/dev/null)" != "systemd" ]; then
+                echo "容器 PID 1 不是 systemd（当前：${'$'}(ps -p 1 -o comm= 2>/dev/null || echo unknown)）：anland-session 需要 systemd 用户服务。请用 droidspaces 的 start 启动容器，或先在容器内启用 systemd。"
+                exit 1
+              fi
               if command -v apt-get >/dev/null 2>&1; then
                 export DEBIAN_FRONTEND=noninteractive
                 echo "apt: 安装容器内构建依赖…"
                 apt-get update -qq || true
+                # libpam-systemd is required: without pam_systemd the systemd
+                # --user manager cannot start (anland-session is a user unit).
                 apt-get install -y --no-install-recommends \
                   gcc libx11-dev libxcomposite-dev xwayland libcap-dev meson ninja-build \
-                  pkg-config m4 patch ca-certificates curl || echo "apt 安装失败，继续尝试 setup"
+                  pkg-config m4 patch ca-certificates curl libpam-systemd \
+                  || echo "apt 安装失败，继续尝试 setup"
                 apt-get build-dep -y bubblewrap xwayland >/dev/null 2>&1 || true
               else
                 echo "非 Debian/Ubuntu 容器，跳过 apt 依赖"
@@ -348,14 +393,28 @@ class AnlandInstaller(private val context: Context) {
               chown "${'$'}U:" "/run/user/${'$'}RUID" 2>/dev/null || true
               chmod 700 "/run/user/${'$'}RUID" 2>/dev/null || true
               loginctl enable-linger "${'$'}U" >/dev/null 2>&1 || true
+              # linger starts user@<uid>.service asynchronously; wait for its bus.
+              i=0
+              while [ ! -S "/run/user/${'$'}RUID/bus" ] && [ "${'$'}i" -lt 20 ]; do
+                i=${'$'}((i + 1)); sleep 1
+              done
+              [ -S "/run/user/${'$'}RUID/bus" ] || echo "warning: /run/user/${'$'}RUID/bus 未出现，systemd 用户实例可能未启动（loginctl 是否可用？）"
               rm -rf "${'$'}H/anlandx"
               tar -xzf "${'$'}TAR" -C "${'$'}H"
               chown -R "${'$'}U:" "${'$'}H/anlandx" 2>/dev/null || true
-              su - "${'$'}U" -c "cd '${'$'}H/anlandx' && bash setupanlandx.sh"
+              if ! su - "${'$'}U" -c "cd '${'$'}H/anlandx' && bash setupanlandx.sh"; then
+                echo "setupanlandx.sh 执行失败（见上方输出）"
+                exit 1
+              fi
+              [ -x "${'$'}H/.local/bin/anland-session" ] || {
+                echo "setupanlandx.sh 完成但未生成 ${'$'}H/.local/bin/anland-session"
+                exit 1
+              }
+              echo "anland-session 已安装：${'$'}H/.local/bin/anland-session"
               if [ -f "${'$'}H/.anlandx" ]; then
                 echo "DISPLAY=${'$'}(cat '${'$'}H/.anlandx')"
               else
-                echo "warning: ~/.anlandx 尚未生成，查看 ${'$'}XDG_RUNTIME_DIR/anland-session.log"
+                echo "warning: ~/.anlandx 尚未生成，查看 /run/user/${'$'}RUID/anland-session.log"
               fi
             ) >> "${'$'}LOG" 2>&1
             RC=${'$'}?
@@ -382,6 +441,11 @@ class AnlandInstaller(private val context: Context) {
             expected: Map<String, String>,
             required: Collection<String>,
         ): List<String> = required.filter { expected[it].isNullOrBlank() }
+
+        /** Last non-empty output lines, used to surface container errors. */
+        internal fun logTail(output: String, maxLines: Int = 8): String? =
+            output.trim().lineSequence().filter { it.isNotBlank() }.toList()
+                .takeLast(maxLines).joinToString("\n").ifBlank { null }
 
         /**
          * Asset file name for a bundled component. aapt2 transparently unpacks

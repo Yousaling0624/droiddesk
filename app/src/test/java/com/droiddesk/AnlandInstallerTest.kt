@@ -58,6 +58,15 @@ class AnlandInstallerTest {
     }
 
     @Test
+    fun `log tail keeps the last non-empty lines`() {
+        assertEquals(
+            "b\nc\nd",
+            AnlandInstaller.logTail("\n\na\nb\n\nc\n\nd\n\n", maxLines = 3),
+        )
+        assertEquals(null, AnlandInstaller.logTail("  \n\n"))
+    }
+
+    @Test
     fun `missing components reports names absent from the checksum file`() {
         val sum = "a".repeat(64)
         val expected = mapOf(
