@@ -1,0 +1,24 @@
+DroidDesk
+Copyright (C) 2026 DroidDesk contributors
+
+This project is licensed under the GNU General Public License v3.0.
+
+It integrates with / derives code from:
+
+- Droidspaces-OSS
+  https://github.com/ravindu644/Droidspaces-OSS
+  Copyright (C) ravindu644 and contributors
+  GPL-3.0
+
+- Anland
+  https://github.com/SuperTurtleDev/anland
+  Copyright (C) Anland contributors
+  GPL-3.0
+
+- anland-shell
+  https://github.com/SuperTurtleDev/anland-shell
+  Copyright (C) Anland contributors
+  GPL-3.0
+
+The Droidspaces CLI helper classes under app/src/main/java/com/droiddesk/linux/
+are adapted from anland-shell (package renamed) and remain GPL-3.0.
