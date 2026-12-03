@@ -7,9 +7,11 @@ import com.droiddesk.linux.ShellUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
 
 /**
@@ -21,9 +23,12 @@ import java.security.MessageDigest
  *  3. `anlandx.tar.gz`     → copied into the Droidspaces runtime bind mount and
  *                            configured inside the container as the desktop user
  *
- * Everything is fetched over HTTPS from the rolling `droiddesk-latest`
- * release and verified against its `SHA256SUMS.txt` before any root command
- * runs. No runtime dependency is added; downloads use HttpURLConnection.
+ * Everything is fetched either from the APK itself (release builds embed the
+ * components under `assets/anland/`) or, for local/debug builds, over HTTPS
+ * from the rolling `droiddesk-latest` release. Both paths are verified against
+ * `SHA256SUMS.txt` before any root command runs, so the install works without
+ * network access. No runtime dependency is added; downloads use
+ * HttpURLConnection.
  *
  * The container step is best-effort. Missing KernelSU/Magisk, an unselected
  * container, a non-Debian container or a failed dependency build is reported
@@ -74,16 +79,25 @@ class AnlandInstaller(private val context: Context) {
 
         onStep("读取 Anland 组件校验和…")
         val manifest = File(work, MANIFEST)
-        download(MANIFEST, manifest, null)
+        if (!copyBundled(MANIFEST, manifest)) download(MANIFEST, manifest, null)
         val expected = parseChecksums(manifest.readText())
         if (expected.isEmpty()) throw IOException("Anland 校验和文件为空，已停止安装")
+        val missing = missingComponents(expected, ASSETS)
+        if (missing.isNotEmpty()) {
+            throw IOException("Anland 校验和缺少 ${missing.joinToString()}，已停止安装")
+        }
 
         val files = LinkedHashMap<String, File>()
         ASSETS.forEachIndexed { index, name ->
-            onStep("下载 Anland 组件：$name")
             val file = File(work, name)
-            download(name, file) { fraction ->
-                onProgress(((index + fraction) / ASSETS.size).coerceIn(0f, 1f))
+            if (copyBundled(name, file)) {
+                onStep("校验内置组件：$name")
+                onProgress((index + 1f) / ASSETS.size)
+            } else {
+                onStep("下载 Anland 组件：$name")
+                download(name, file) { fraction ->
+                    onProgress(((index + fraction) / ASSETS.size).coerceIn(0f, 1f))
+                }
             }
             val want = expected[name]
                 ?: throw IOException("校验和缺少 $name，拒绝安装未经验证的组件")
@@ -133,9 +147,27 @@ class AnlandInstaller(private val context: Context) {
         )
     }
 
+    /**
+     * Copies a component embedded by the release build under `assets/anland/`.
+     * Returns false when this build does not embed it (local/debug builds), in
+     * which case the caller falls back to downloading from the release URL.
+     */
+    private fun copyBundled(name: String, dest: File): Boolean {
+        val input = try {
+            context.assets.open("$BUNDLED_DIR/${bundledAssetName(name)}")
+        } catch (e: FileNotFoundException) {
+            return false
+        }
+        input.use { source ->
+            dest.outputStream().use { output -> source.copyTo(output) }
+        }
+        return dest.length() > 0L
+    }
+
     private fun download(name: String, dest: File, onProgress: ((Float) -> Unit)?): File {
         val base = context.getString(R.string.anland_release_base).trimEnd('/')
-        val connection = (URL(assetUrl(base, name)).openConnection() as HttpURLConnection).apply {
+        val url = URL(assetUrl(base, name))
+        val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 60_000
             instanceFollowRedirects = true
@@ -165,6 +197,13 @@ class AnlandInstaller(private val context: Context) {
             }
             if (dest.length() == 0L) throw IOException("下载 $name 得到空文件")
             return dest
+        } catch (e: UnknownHostException) {
+            throw IOException(
+                "无法解析 ${url.host}：设备 DNS 不可用。这个安装包没有内置 Anland 组件" +
+                    "（本地/开发构建），需要能访问 ${url.host}；请检查网络或代理后重试，" +
+                    "或改用内置组件的 Release 版 DroidDesk。",
+                e,
+            )
         } finally {
             connection.disconnect()
         }
@@ -327,6 +366,7 @@ class AnlandInstaller(private val context: Context) {
 
     companion object {
         private const val STAGE = "/data/local/tmp/droiddesk-anland"
+        private const val BUNDLED_DIR = "anland"
         private const val MANIFEST = "SHA256SUMS.txt"
         private val ASSETS = listOf(
             "anland-wayland.apk",
@@ -336,6 +376,20 @@ class AnlandInstaller(private val context: Context) {
 
         internal fun assetUrl(base: String, name: String): String =
             base.trimEnd('/') + "/" + name
+
+        /** Required component names that the checksum file does not cover. */
+        internal fun missingComponents(
+            expected: Map<String, String>,
+            required: Collection<String>,
+        ): List<String> = required.filter { expected[it].isNullOrBlank() }
+
+        /**
+         * Asset file name for a bundled component. aapt2 transparently unpacks
+         * `.gz` assets (and renames them), so the tarball is stored with a
+         * `.bin` suffix to keep its original bytes and name.
+         */
+        internal fun bundledAssetName(name: String): String =
+            if (name.endsWith(".gz")) "$name.bin" else name
 
         /**
          * Parses `sha256sum` output (the release workflow hashes the whole

@@ -675,7 +675,7 @@ private fun SettingsDialog(state: DesktopUiState, viewModel: DesktopViewModel, o
                         buildString {
                             append(state.anlandStep ?: "正在安装 Anland 环境…")
                             state.anlandProgress?.let {
-                                append("（下载 ${(it * 100).toInt()}%）")
+                                append("（${(it * 100).toInt()}%）")
                             }
                         },
                         fontSize = 10.sp,
@@ -696,7 +696,7 @@ private fun SettingsDialog(state: DesktopUiState, viewModel: DesktopViewModel, o
                     }
                 }
                 Text(
-                    "一键安装会自动下载 DroidDesk 发布的 Anland 组件：安装 host APK、" +
+                    "一键安装会使用 APK 内置的 Anland 组件（无需联网）：安装 host APK、" +
                         "刷入 root 模块并配置容器会话（需要 root + KernelSU/SukiSU/Magisk）。" +
                         "刷入模块后需要重启；不选容器时只安装主机侧组件。",
                     fontSize = 10.sp,

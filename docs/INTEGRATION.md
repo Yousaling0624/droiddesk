@@ -79,10 +79,12 @@ DroidDesk 维护的 fork：<https://github.com/Yousaling0624/anland>
 获取方式：
 
 1. **应用内一键安装（推荐）**：DroidDesk 设置 → **一键安装并配置**。
-   `AnlandInstaller` 从
+   Release 版 APK 已内嵌 `assets/anland/` 下的 `anland-wayland.apk`、
+   `anland-awl.zip`、`anlandx.tar.gz` 和 `SHA256SUMS.txt`，安装时逐个校验
+   SHA-256 后再执行 root 操作，全程无需联网。本地开发构建没有内嵌文件，会
+   回退到
    `https://github.com/Yousaling0624/anland/releases/download/droiddesk-latest/`
-   下载 `anland-wayland.apk`、`anland-awl.zip`、`anlandx.tar.gz` 和
-   `SHA256SUMS.txt`，逐个校验 SHA-256 后再执行 root 操作。
+   下载同一批文件。
 2. **DroidDesk Release**：每个 DroidDesk prerelease 都附带同一批文件，可离线取用。
 3. **自行构建**：`git clone` fork 的 `droiddesk` 分支后运行 `make`（见上游 README）。
 
@@ -94,8 +96,10 @@ DroidDesk 维护的 fork：<https://github.com/Yousaling0624/anland>
 
 `app/src/main/java/com/droiddesk/AnlandInstaller.kt`：
 
-1. 下载 `SHA256SUMS.txt`，解析 `sha256sum` 输出（兼容 `./name` 和 `*name`）。
-2. 下载三个组件，逐个校验 64 位十六进制 SHA-256；任一失败立即中止，不执行 root。
+1. 读取 `SHA256SUMS.txt`（优先用 APK 内置副本，开发构建才下载），解析
+   `sha256sum` 输出（兼容 `./name` 和 `*name`）。
+2. 优先复制 `assets/anland/` 的内置组件，缺失时再从 Release 下载；逐个校验
+   64 位十六进制 SHA-256，任一失败立即中止，不执行 root。
 3. 通过 root 把文件复制到 `/data/local/tmp/droiddesk-anland/`
    （`RootShell.quote` 处理路径）。
 4. `pm install -r -d` 安装 host APK；签名不匹配时 `pm uninstall` 后重试。

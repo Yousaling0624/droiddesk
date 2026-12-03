@@ -33,7 +33,7 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 
 | 文件 | 用途 |
 | --- | --- |
-| `DroidDesk-<version>.apk` | 桌面 Shell + LSPosed 模块（只需安装这一个） |
+| `DroidDesk-<version>.apk` | 桌面 Shell + LSPosed 模块，内置 Anland 组件（只需安装这一个） |
 | `anland-wayland.apk` | Anland 6.x host APK（`com.anlandnext`） |
 | `anland-awl.zip` | Anland 6.x root 模块（`waylandbridge` + PulseAudio） |
 | `anlandx.tar.gz` | 容器内会话（anland-session / Xwayland / mini-wm） |
@@ -41,15 +41,17 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 | `ANLAND_VERSION.txt` | Anland 构建来源与提交 |
 | `SHA256SUMS.txt` | 所有产物的 SHA-256 校验和 |
 
-DroidDesk 设置里的 **一键安装并配置** 会自动下载并校验上述 Anland 组件，
-不需要手动刷模块或安装 APK。Release 里的文件也保留给离线/恢复场景。
+DroidDesk 设置里的 **一键安装并配置** 直接使用 APK 内置的 Anland 组件，
+不需要联网、不需要手动刷模块或安装 APK。Release 里单独附带的文件保留给
+离线/恢复场景。
 
 前置条件：
 
 - crDroid / Android 17 设备，支持 freeform / 桌面窗口（目标机型 MateBook E Go，arm64）
 - root（KernelSU / SukiSU 推荐；Magisk / APatch 尽力兼容）+ LSPosed
 - 已安装 Droidspaces，并创建好 Linux 容器
-- 安装 Anland 组件时需要联网（只下载一次，之后离线可用）
+- Release 版 APK 已内置 Anland 组件，安装过程无需联网；本地开发构建没有内置，
+  会回退到从 GitHub 下载
 
 安装步骤：
 
@@ -59,7 +61,7 @@ DroidDesk 设置里的 **一键安装并配置** 会自动下载并校验上述 
    手动只勾选「系统框架」即可。重启设备。LSPosed 的模块授权属于安全边界，
    应用无法替用户打开，但只需做一次。
 3. 打开 DroidDesk → 设置 → **一键安装并配置**。
-   应用会自动下载并校验 Anland 组件，然后：
+   应用会使用并校验 APK 内置的 Anland 组件（无需联网），然后：
    - 安装 `com.anlandnext` host APK（签名不匹配时自动卸载旧版再装）
    - 通过 `ksud` / Magisk / `apd` 刷入 `anland-awl.zip`
    - 把 `anlandx.tar.gz` 放进运行时目录，并在选中的容器里安装依赖、执行
@@ -72,8 +74,9 @@ DroidDesk 设置里的 **一键安装并配置** 会自动下载并校验上述 
 6. 从应用抽屉启动 Android 或 Linux 应用，窗口会以 freeform Task 出现。
 
 > [!NOTE]
-> 一键安装会下载 DroidDesk 维护的 Anland 构建（见下方「Anland 集成」），
-> 并在执行任何 root 命令前用 Release 的 `SHA256SUMS.txt` 校验文件。
+> 一键安装使用 APK 内置的、由 DroidDesk 维护的 Anland 构建（见下方「Anland 集成」），
+> 并在执行任何 root 命令前用打包时的 `SHA256SUMS.txt` 校验文件。
+> 本地开发构建没有内置组件，会回退到从 GitHub Release 下载。
 > 容器会话步骤面向 Debian/Ubuntu 容器；其他发行版会跳过依赖安装并报告原因。
 > GPU 专用的 mesa-for-android-container 包体积大且必须按发行版选择，暂不自动下载；
 > 需要硬件加速时可再运行 Anland 的 `deps_noble.sh --mesa <URL>`。
@@ -127,8 +130,9 @@ Anland 6.x 由本仓库维护的 fork 构建，并和 DroidDesk 一起发布：
 - fork：<https://github.com/Yousaling0624/anland>，维护分支 `droiddesk`
 - 分支内容：上游 `main`（6.x）+ 打包/签名工作流；Anland 源码保持上游原样
 - 构建产物发布在 fork 的滚动 prerelease `droiddesk-latest`
-- DroidDesk 的 release job 会下载这些文件并附带到每个 DroidDesk Release
-- 应用内 **一键安装并配置** 从 `droiddesk-latest` 下载，校验 `SHA256SUMS.txt` 后安装
+- DroidDesk 的 release job 下载这些文件：一份内嵌进 DroidDesk APK，一份附带到 Release
+- 应用内 **一键安装并配置** 优先使用 APK 内置组件；仅开发构建从
+  `droiddesk-latest` 下载。两条路径都先校验 `SHA256SUMS.txt` 再执行 root 操作
 
 更新 Anland：
 
@@ -184,9 +188,9 @@ export ANDROID_HOME="$HOME/android-sdk"
 
 `.github/workflows/release.yml` 在 `main` 收到源码改动时自动：
 
-1. 安装 JDK 21 / Android SDK 37，运行 `testDebugUnitTest`、`lintDebug`
-2. 用仓库 secret 中的 keystore 签名 `assembleRelease`
-3. 从 Anland fork 的 `droiddesk-latest` 下载并校验 Anland 组件
+1. 从 Anland fork 的 `droiddesk-latest` 下载并校验 Anland 组件，内嵌进 APK
+2. 安装 JDK 21 / Android SDK 37，运行 `testDebugUnitTest`、`lintDebug`
+3. 用仓库 secret 中的 keystore 签名 `assembleRelease`
 4. 上传 DroidDesk APK、Anland 组件与 `SHA256SUMS.txt` 到 Actions artifact
 5. 创建 `v0.1.<run_number>` tag 和 **prerelease** Release
 
@@ -197,7 +201,8 @@ export ANDROID_HOME="$HOME/android-sdk"
 
 常规安装不需要电脑：在 DroidDesk 设置里点 **一键安装并配置** 即可。它会：
 
-- 下载并校验 Anland host APK / root 模块 / anlandx
+- 读取并校验 APK 内置的 Anland host APK / root 模块 / anlandx
+  （本地开发构建没有内置时回退到从 GitHub 下载）
 - `pm install` host APK（签名不匹配时自动卸载旧版）
 - 用 `ksud` / Magisk / `apd` 刷入 `anland-awl.zip`
 - 在选中的容器里安装 Debian/Ubuntu 构建依赖并执行 `setupanlandx.sh`
@@ -229,7 +234,8 @@ headless 场景请从 Release 手动取 `anland-awl.zip` / `anland-wayland.apk`�
 
 ## 已知限制 / 排错
 
-- 首次一键安装需要联网；之后启动/配置不需要网络。
+- Release 版一键安装不需要联网（组件已内嵌）；本地开发构建会从 GitHub 下载组件。
+  之后的启动/配置都不需要网络。
 - 容器会话配置面向 Debian/Ubuntu：会自动 `apt-get` 构建依赖并编译
   mini-wm / bwrap / Xwayland。其他发行版会跳过并提示。
   GPU 加速用的 mesa-for-android-container 需按发行版选择，暂不自动下载；
@@ -245,7 +251,8 @@ headless 场景请从 Release 手动取 `anland-awl.zip` / `anland-wayland.apk`�
 
 设置页会显示具体步骤和错误。常见原因：
 
-- 下载失败：检查网络能否访问 GitHub；应用只从 HTTPS Release 下载。
+- 下载失败：只有本地开发构建才需要访问 GitHub；若提示 `Unable to resolve host`，
+  检查设备 DNS/代理，或改用 Release 版 APK（组件内嵌，无需联网）。
 - 校验失败：Release 的 `SHA256SUMS.txt` 与文件不一致，安装会中止（不会执行 root）。
 - 刷模块失败：确认 root 管理器是 KernelSU/SukiSU（`ksud`）、Magisk 或 APatch；
   Magisk/APatch 的模块兼容性未在真机验证。

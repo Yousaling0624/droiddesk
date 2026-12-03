@@ -60,6 +60,38 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/droiddesk-release.jks"
 
+      - name: Fetch Anland components from the fork release
+        env:
+          ANLAND_REPO: ${{ github.repository_owner }}/anland
+          ANLAND_RELEASE_TAG: droiddesk-latest
+        run: |
+          mkdir -p dist
+          BASE="https://github.com/${ANLAND_REPO}/releases/download/${ANLAND_RELEASE_TAG}"
+          for f in anland-wayland.apk anland-awl.zip anlandx.tar.gz \
+                   anland-awllib.aar ANLAND_VERSION.txt SHA256SUMS.txt; do
+            curl -fL --retry 3 --retry-delay 2 -o "dist/$f" "$BASE/$f"
+          done
+          for f in anland-wayland.apk anland-awl.zip anlandx.tar.gz \
+                   anland-awllib.aar ANLAND_VERSION.txt; do
+            test -s "dist/$f" || { echo "::error::missing Anland artifact $f"; exit 1; }
+          done
+          unzip -l dist/anland-awl.zip | grep -q waylandbridge
+          unzip -l dist/anland-wayland.apk | grep -q AndroidManifest.xml
+          tar tzf dist/anlandx.tar.gz | grep -q 'anlandx/setupanlandx.sh'
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          cat dist/ANLAND_VERSION.txt
+
+      - name: Embed Anland components in the APK
+        run: |
+          # The release APK carries the components so the in-app install needs
+          # no network access (github.com is not reachable everywhere).
+          # aapt2 unpacks .gz assets, so the tarball is stored as *.gz.bin.
+          mkdir -p app/src/main/assets/anland
+          cp dist/anland-wayland.apk dist/anland-awl.zip dist/SHA256SUMS.txt \
+             app/src/main/assets/anland/
+          cp dist/anlandx.tar.gz app/src/main/assets/anland/anlandx.tar.gz.bin
+          ls -la app/src/main/assets/anland
+
       - name: Unit tests, lint and release build
         env:
           DROIDDESK_KEYSTORE: ${{ runner.temp }}/droiddesk-release.jks
@@ -83,27 +115,6 @@ jobs:
           grep -q 'xposedscope' <<<"$MANIFEST"
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump resources "$APK" \
             | grep -A3 'xposed_scope' | grep -q 'android'
-
-      - name: Fetch Anland components from the fork release
-        env:
-          ANLAND_REPO: ${{ github.repository_owner }}/anland
-          ANLAND_RELEASE_TAG: droiddesk-latest
-        run: |
-          mkdir -p dist
-          BASE="https://github.com/${ANLAND_REPO}/releases/download/${ANLAND_RELEASE_TAG}"
-          for f in anland-wayland.apk anland-awl.zip anlandx.tar.gz \
-                   anland-awllib.aar ANLAND_VERSION.txt SHA256SUMS.txt; do
-            curl -fL --retry 3 --retry-delay 2 -o "dist/$f" "$BASE/$f"
-          done
-          for f in anland-wayland.apk anland-awl.zip anlandx.tar.gz \
-                   anland-awllib.aar ANLAND_VERSION.txt; do
-            test -s "dist/$f" || { echo "::error::missing Anland artifact $f"; exit 1; }
-          done
-          unzip -l dist/anland-awl.zip | grep -q waylandbridge
-          unzip -l dist/anland-wayland.apk | grep -q AndroidManifest.xml
-          tar tzf dist/anlandx.tar.gz | grep -q 'anlandx/setupanlandx.sh'
-          (cd dist && sha256sum -c SHA256SUMS.txt)
-          cat dist/ANLAND_VERSION.txt
 
       - name: Collect APK, Anland components and checksums
         run: |
@@ -143,9 +154,11 @@ jobs:
 
           ## What's inside
 
-          - `DroidDesk-<version>.apk` — desktop shell and LSPosed module in one
-            APK (Compose UI, taskbar, window management, Droidspaces/Anland
-            integration, system_server hooks).
+          - `DroidDesk-<version>.apk` — desktop shell, LSPosed module and the
+            Anland components below, all in one APK (Compose UI, taskbar,
+            window management, Droidspaces/Anland integration, system_server
+            hooks). The embedded components make the in-app install work
+            offline.
           - `anland-wayland.apk` — Anland 6.x host APK (`com.anlandnext`);
             one Android Activity per Linux window.
           - `anland-awl.zip` — Anland 6.x KernelSU/SukiSU root module
@@ -162,8 +175,9 @@ jobs:
           1. Install `DroidDesk-<version>.apk`, enable the **DroidDesk** module
              in LSPosed, confirm the recommended scope **System Framework**
              (declared in the APK), and reboot.
-          2. Open DroidDesk → Settings → **一键安装并配置**. The app downloads
-             the attached Anland components, verifies `SHA256SUMS.txt`, then:
+          2. Open DroidDesk → Settings → **一键安装并配置**. The app uses the
+             Anland components embedded in the APK (falling back to downloading
+             them only in local/dev builds), verifies `SHA256SUMS.txt`, then:
              installs `com.anlandnext`, flashes `anland-awl.zip` through
              KernelSU/SukiSU/Magisk/APatch, configures the selected container
              with `anlandx`, and writes freeform / `auto_attach=1`.
@@ -187,9 +201,10 @@ jobs:
             MateBook E Go running crDroid, Android 17, mainline Linux kernel).
           - Root access (KernelSU / SukiSU recommended) and LSPosed.
           - Droidspaces with a Linux container.
-          - Anland 6.x components from this release (the app installs them).
-          - The in-app **一键安装并配置** downloads and verifies the components,
-            flashes the root module, enables freeform/resizable and sets
+          - Anland 6.x components from this release (the app installs the
+            copies embedded in `DroidDesk-<version>.apk`).
+          - The in-app **一键安装并配置** uses the embedded components, flashes
+            the root module, enables freeform/resizable and sets
             `auto_attach=1`; `scripts/setup-device.sh` remains as a headless
             fallback.
 

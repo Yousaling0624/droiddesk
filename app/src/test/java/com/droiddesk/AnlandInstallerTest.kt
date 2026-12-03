@@ -48,4 +48,38 @@ class AnlandInstallerTest {
             ),
         )
     }
+
+    @Test
+    fun `bundled asset names avoid aapt gz unpacking`() {
+        assertEquals("anlandx.tar.gz.bin", AnlandInstaller.bundledAssetName("anlandx.tar.gz"))
+        assertEquals("anland-wayland.apk", AnlandInstaller.bundledAssetName("anland-wayland.apk"))
+        assertEquals("anland-awl.zip", AnlandInstaller.bundledAssetName("anland-awl.zip"))
+        assertEquals("SHA256SUMS.txt", AnlandInstaller.bundledAssetName("SHA256SUMS.txt"))
+    }
+
+    @Test
+    fun `missing components reports names absent from the checksum file`() {
+        val sum = "a".repeat(64)
+        val expected = mapOf(
+            "anland-wayland.apk" to sum,
+            "anland-awl.zip" to "",
+        )
+        val required = listOf(
+            "anland-wayland.apk",
+            "anland-awl.zip",
+            "anlandx.tar.gz",
+        )
+
+        assertEquals(
+            listOf("anland-awl.zip", "anlandx.tar.gz"),
+            AnlandInstaller.missingComponents(expected, required),
+        )
+        assertEquals(
+            emptyList<String>(),
+            AnlandInstaller.missingComponents(
+                mapOf("anlandx.tar.gz" to sum),
+                listOf("anlandx.tar.gz"),
+            ),
+        )
+    }
 }

@@ -42,10 +42,12 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
   prerelease（`v0.1.<run_number>`）
 - Anland 集成：`SuperTurtleDev/anland` 的 fork（当前账号下的 `anland` 仓库，
   分支 `droiddesk`）由独立工作流构建并发布到 `droiddesk-latest`；
-  DroidDesk 的 `release.yml` 会下载这些文件并附加到自己的 Release。
+  DroidDesk 的 `release.yml` 会下载这些文件，内嵌进 APK 的
+  `assets/anland/`，同时附加到自己的 Release。
   更新 Anland 需要先更新 fork 分支并等构建完成，再触发 DroidDesk 发布。
-- 应用内一键安装会从 `droiddesk-latest` 下载 Anland 组件；下载后必须校验
-  Release 的 `SHA256SUMS.txt`，校验失败不得执行任何 root 命令。
+- 应用内一键安装优先使用 APK 内置的 Anland 组件（Release 版离线可用），
+  开发构建才回退到从 `droiddesk-latest` 下载；两条路径都必须先校验
+  `SHA256SUMS.txt`，校验失败不得执行任何 root 命令。
 - 版本：CI 注入 `0.1.<run_number>`；禁止手改版本号、手打 tag、手写 Release
 - 产物：`DroidDesk-<version>.apk`（单 APK：桌面 + LSPosed 模块）、`SHA256SUMS.txt`
 - CI 触发路径：`app/**`、Gradle 配置、workflow 自身；纯文档改动不发版

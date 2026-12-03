@@ -8,3 +8,7 @@ local.properties
 *.jks
 .release-keystore/
 captures/
+attachments/
+
+# Anland components embedded by the release workflow
+app/src/main/assets/anland/
