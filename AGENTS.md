@@ -20,7 +20,8 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
 | `app/` | Kotlin + Compose 桌面 Shell、root 命令层、Droidspaces/Anland 集成 |
 | `app/src/main/java/com/droiddesk/linux/` | 移植自 anland-shell 的后端代码（GPL-3.0） |
 | `app/src/main/java/com/droiddesk/lsposed/` | 内置 LSPosed 模块（Java + Xposed API 82，与桌面共用 APK） |
-| `app/src/main/java/com/droiddesk/DeviceSetup.kt` | 应用内一键配置与状态检测 |
+| `app/src/main/java/com/droiddesk/DeviceSetup.kt` | 应用内一键配置、Anland 环境安装与状态检测 |
+| `app/src/main/java/com/droiddesk/AnlandInstaller.kt` | 下载/校验/安装 Anland APK、root 模块、anlandx |
 | `scripts/` | 构建、部署、adb 备用初始化 |
 | `docs/` | 架构、集成、路线图 |
 
@@ -39,6 +40,12 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
   `scripts/setup-device.sh` 仅作 adb / headless 备用。LSPosed 模块授权必须由用户手动完成。
 - 发布：push `main` → `.github/workflows/release.yml` → GitHub Actions 构建并发布
   prerelease（`v0.1.<run_number>`）
+- Anland 集成：`SuperTurtleDev/anland` 的 fork（当前账号下的 `anland` 仓库，
+  分支 `droiddesk`）由独立工作流构建并发布到 `droiddesk-latest`；
+  DroidDesk 的 `release.yml` 会下载这些文件并附加到自己的 Release。
+  更新 Anland 需要先更新 fork 分支并等构建完成，再触发 DroidDesk 发布。
+- 应用内一键安装会从 `droiddesk-latest` 下载 Anland 组件；下载后必须校验
+  Release 的 `SHA256SUMS.txt`，校验失败不得执行任何 root 命令。
 - 版本：CI 注入 `0.1.<run_number>`；禁止手改版本号、手打 tag、手写 Release
 - 产物：`DroidDesk-<version>.apk`（单 APK：桌面 + LSPosed 模块）、`SHA256SUMS.txt`
 - CI 触发路径：`app/**`、Gradle 配置、workflow 自身；纯文档改动不发版
@@ -54,6 +61,8 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
 - 用户可见文案用中文；日志/异常信息给出下一步操作，而不只是错误码。
 - 不新增运行时依赖或框架（尤其是窗口管理器、Compose 之外的 UI 框架）。
 - root 命令必须经由 `RootShell`，并保持参数引用（`RootShell.quote`），不要拼接未转义输入。
+- 下载外部文件时使用 HTTPS，校验 Release 的 SHA-256 后才能交给 root 安装；
+  不新增运行时依赖（下载使用 `HttpURLConnection`，不引入 OkHttp 等）。
 - LSPosed 权限 hook 只对 `com.droiddesk` 生效，不得扩大白名单；hook 类只能依赖
   Android framework 与 Xposed API，不得引用 Compose/应用类，保证 system_server 可加载。
 - 单 APK 依赖 `assets/xposed_init` 与 manifest 的 `xposedmodule` 元数据，不要移除。

@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">DroidDesk</string>
     <string name="settings">DroidDesk 设置</string>
+    <!-- Rolling Anland build published by the DroidDesk-maintained fork. -->
+    <string name="anland_release_base" translatable="false">https://github.com/Yousaling0624/anland/releases/download/droiddesk-latest</string>
 </resources>

@@ -33,15 +33,23 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
 
 | 文件 | 用途 |
 | --- | --- |
-| `DroidDesk-<version>.apk` | 桌面 Shell + LSPosed 模块（只需这一个） |
-| `SHA256SUMS.txt` | APK 的 SHA-256 校验和 |
+| `DroidDesk-<version>.apk` | 桌面 Shell + LSPosed 模块（只需安装这一个） |
+| `anland-wayland.apk` | Anland 6.x host APK（`com.anlandnext`） |
+| `anland-awl.zip` | Anland 6.x root 模块（`waylandbridge` + PulseAudio） |
+| `anlandx.tar.gz` | 容器内会话（anland-session / Xwayland / mini-wm） |
+| `anland-awllib.aar` | Anland 客户端库（后续窗口列表/关闭集成用） |
+| `ANLAND_VERSION.txt` | Anland 构建来源与提交 |
+| `SHA256SUMS.txt` | 所有产物的 SHA-256 校验和 |
+
+DroidDesk 设置里的 **一键安装并配置** 会自动下载并校验上述 Anland 组件，
+不需要手动刷模块或安装 APK。Release 里的文件也保留给离线/恢复场景。
 
 前置条件：
 
 - crDroid / Android 17 设备，支持 freeform / 桌面窗口（目标机型 MateBook E Go，arm64）
-- root + LSPosed
+- root（KernelSU / SukiSU 推荐；Magisk / APatch 尽力兼容）+ LSPosed
 - 已安装 Droidspaces，并创建好 Linux 容器
-- 已安装 Anland 6.x（`waylandbridge` daemon + `com.anlandnext`）
+- 安装 Anland 组件时需要联网（只下载一次，之后离线可用）
 
 安装步骤：
 
@@ -50,11 +58,32 @@ Android 桌面环境：Android 应用与 Linux 应用都以普通窗口运行，
    APK 已通过 `xposedscope` 写入推荐作用域，LSPosed 通常会自动选中；若没有，
    手动只勾选「系统框架」即可。重启设备。LSPosed 的模块授权属于安全边界，
    应用无法替用户打开，但只需做一次。
-3. 打开 DroidDesk → 设置 → **一键配置**。应用会通过 root 写入
-   freeform / 可缩放 Activity / Anland `auto_attach=1`，并重启 Anland daemon。
-   无需 adb，也无需 `setup-device.sh`。
-4. 在设置里选择 Droidspaces 容器、运行用户和环境变量。
-5. 从应用抽屉启动 Android 或 Linux 应用，窗口会以 freeform Task 出现。
+3. 打开 DroidDesk → 设置 → **一键安装并配置**。
+   应用会自动下载并校验 Anland 组件，然后：
+   - 安装 `com.anlandnext` host APK（签名不匹配时自动卸载旧版再装）
+   - 通过 `ksud` / Magisk / `apd` 刷入 `anland-awl.zip`
+   - 把 `anlandx.tar.gz` 放进运行时目录，并在选中的容器里安装依赖、执行
+     `setupanlandx.sh`
+   - 写入 freeform / 可缩放 Activity / Anland `auto_attach=1`
+4. 刷入 root 模块后需要重启。设置页会出现 **重启设备以生效**，点击即可
+   （也可以稍后手动重启）。重启后模块的 daemon 会随系统启动。
+5. 在设置里选择 Droidspaces 容器、运行用户和环境变量。
+   如果 `auto_attach` 没有在重启后立即生效，再点一次 **一键配置**。
+6. 从应用抽屉启动 Android 或 Linux 应用，窗口会以 freeform Task 出现。
+
+> [!NOTE]
+> 一键安装会下载 DroidDesk 维护的 Anland 构建（见下方「Anland 集成」），
+> 并在执行任何 root 命令前用 Release 的 `SHA256SUMS.txt` 校验文件。
+> 容器会话步骤面向 Debian/Ubuntu 容器；其他发行版会跳过依赖安装并报告原因。
+> GPU 专用的 mesa-for-android-container 包体积大且必须按发行版选择，暂不自动下载；
+> 需要硬件加速时可再运行 Anland 的 `deps_noble.sh --mesa <URL>`。
+
+> [!IMPORTANT]
+> **Anland 5.x 不兼容 DroidDesk 的逐窗口模式。** 5.x（`com.anland.consumer` +
+> `anland-daemon`）把整个 Linux 桌面串流到一个 Android 窗口；DroidDesk 需要
+> 6.x（`com.anlandnext` + `anland-awl`）的「每个 Wayland 窗口一个 Activity」模型。
+> 5.x 仍可以作为普通 Android 应用在 DroidDesk 里开一个整桌面窗口，但 Linux 应用
+> 不会各自成为独立窗口。
 
 > [!WARNING]
 > 当前是 alpha 版本：CI 已验证单测、lint、签名和构建，但尚未在目标真机上完成运行时验证。
@@ -91,6 +120,32 @@ Linux 应用链路：
 
 详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，上游接口见 [docs/INTEGRATION.md](docs/INTEGRATION.md)。
 
+## Anland 集成
+
+Anland 6.x 由本仓库维护的 fork 构建，并和 DroidDesk 一起发布：
+
+- fork：<https://github.com/Yousaling0624/anland>，维护分支 `droiddesk`
+- 分支内容：上游 `main`（6.x）+ 打包/签名工作流；Anland 源码保持上游原样
+- 构建产物发布在 fork 的滚动 prerelease `droiddesk-latest`
+- DroidDesk 的 release job 会下载这些文件并附带到每个 DroidDesk Release
+- 应用内 **一键安装并配置** 从 `droiddesk-latest` 下载，校验 `SHA256SUMS.txt` 后安装
+
+更新 Anland：
+
+```sh
+git clone https://github.com/Yousaling0624/anland.git
+cd anland
+git remote add upstream https://github.com/SuperTurtleDev/anland.git
+git fetch upstream main
+git checkout droiddesk
+git rebase upstream/main
+git push origin droiddesk     # 触发新构建并刷新 droiddesk-latest
+```
+
+签名：fork 的 CI 用仓库 secret `ANLAND_KEYSTORE_BASE64` 恢复固定 keystore，
+保证 `com.anlandnext` 可以覆盖升级。若之前装过上游签名的 Anland APK，
+一键安装会自动卸载旧版再装（签名不匹配，Anland 无用户数据可丢）。
+
 ## 目录
 
 | 路径 | 用途 |
@@ -98,7 +153,8 @@ Linux 应用链路：
 | `app/` | 桌面 Shell（Kotlin + Compose） |
 | `app/.../linux/` | 移植自 anland-shell 的 Droidspaces / `.desktop` 后端 |
 | `app/.../lsposed/` | 内置 LSPosed 模块（Java + Xposed API 82） |
-| `app/.../DeviceSetup.kt` | 应用内一键配置（替代 setup-device.sh） |
+| `app/.../DeviceSetup.kt` | 应用内一键配置 / Anland 环境安装 |
+| `app/.../AnlandInstaller.kt` | 下载、校验并安装 Anland 组件（APK / 模块 / anlandx） |
 | `scripts/` | 构建、部署、adb 备用初始化 |
 | `docs/` | 架构、集成与路线图 |
 
@@ -130,22 +186,28 @@ export ANDROID_HOME="$HOME/android-sdk"
 
 1. 安装 JDK 21 / Android SDK 37，运行 `testDebugUnitTest`、`lintDebug`
 2. 用仓库 secret 中的 keystore 签名 `assembleRelease`
-3. 上传 APK 与 `SHA256SUMS.txt` 到 Actions artifact
-4. 创建 `v0.1.<run_number>` tag 和 **prerelease** Release
+3. 从 Anland fork 的 `droiddesk-latest` 下载并校验 Anland 组件
+4. 上传 DroidDesk APK、Anland 组件与 `SHA256SUMS.txt` 到 Actions artifact
+5. 创建 `v0.1.<run_number>` tag 和 **prerelease** Release
 
 版本号由 CI 注入（`0.1.<run_number>`），不要手改版本号或手动打 tag。
 发布签名密钥只存放在 GitHub Actions secrets，不进入仓库。
 
 ## 设备初始化
 
-常规安装不需要电脑：在 DroidDesk 设置里点 **一键配置** 即可。它等价于：
+常规安装不需要电脑：在 DroidDesk 设置里点 **一键安装并配置** 即可。它会：
 
+- 下载并校验 Anland host APK / root 模块 / anlandx
+- `pm install` host APK（签名不匹配时自动卸载旧版）
+- 用 `ksud` / Magisk / `apd` 刷入 `anland-awl.zip`
+- 在选中的容器里安装 Debian/Ubuntu 构建依赖并执行 `setupanlandx.sh`
 - `enable_freeform_support=1`
 - `force_resizable_activities=1`
 - Anland `config.json` 的 `auto_attach=1`（让 Linux 窗口自动出现在 Android 任务栈）
-- 重启 `waylandbridge` daemon
+- 重启 `waylandbridge` daemon（模块刷入后仍需重启设备加载 SELinux/开机服务）
 
-设置里可以打开「启动时自动检查并修复」；应用每次启动只补写缺失项。
+安装完成后设置页会显示 **重启设备以生效**。设置里可以打开「启动时自动检查并修复」；
+应用每次启动只补写缺失项，不会重复下载。
 
 adb 备用路径（headless / 首次批量部署）：
 
@@ -154,17 +216,58 @@ scripts/deploy.sh                # 安装 APK 并启动桌面
 scripts/setup-device.sh          # 可选：不打开应用时直接配置设备
 ```
 
+`setup-device.sh` 只处理系统设置和 Anland 配置，不会下载/刷入 Anland 组件；
+headless 场景请从 Release 手动取 `anland-awl.zip` / `anland-wayland.apk`。
+
 ## 上游项目
 
 - [ravindu644/Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS) — GPL-3.0
-- [SuperTurtleDev/anland](https://github.com/SuperTurtleDev/anland) — GPL-3.0
+- [SuperTurtleDev/anland](https://github.com/SuperTurtleDev/anland) — GPL-3.0（上游）
+- [Yousaling0624/anland](https://github.com/Yousaling0624/anland) — GPL-3.0（DroidDesk 维护的 `droiddesk` 分支）
 - [SuperTurtleDev/anland-shell](https://github.com/SuperTurtleDev/anland-shell) — GPL-3.0（Droidspaces 后端参考/移植来源）
 - [Android 17 Desktop Windowing](https://developer.android.com/about/versions/17) — AOSP
 
-## 已知限制
+## 已知限制 / 排错
 
+- 首次一键安装需要联网；之后启动/配置不需要网络。
+- 容器会话配置面向 Debian/Ubuntu：会自动 `apt-get` 构建依赖并编译
+  mini-wm / bwrap / Xwayland。其他发行版会跳过并提示。
+  GPU 加速用的 mesa-for-android-container 需按发行版选择，暂不自动下载；
+  系统 mesa 仍可运行，只是 Adreno/kgsl 性能可能不理想。
+- Anland 6.x 上游仍在补齐 5.x 的完整桌面/虚拟键盘/无障碍功能；逐窗口模式可用，
+  但不要期待与 5.x 完全等价。
+- 一键安装会替换上游签名的 `com.anlandnext`（签名不匹配时自动卸载旧版）。
+  Anland host 没有需要保留的用户数据。
 - Android 17 的桌面模式需要设备配置/输入设备触发；crDroid 的具体开关需真机确认。
-- Anland 的 `auto_attach` 默认关闭；本项目的初始化脚本会打开它。
+- Anland 的 `auto_attach` 默认关闭；应用内一键配置会打开它。
+
+### 一键安装失败
+
+设置页会显示具体步骤和错误。常见原因：
+
+- 下载失败：检查网络能否访问 GitHub；应用只从 HTTPS Release 下载。
+- 校验失败：Release 的 `SHA256SUMS.txt` 与文件不一致，安装会中止（不会执行 root）。
+- 刷模块失败：确认 root 管理器是 KernelSU/SukiSU（`ksud`）、Magisk 或 APatch；
+  Magisk/APatch 的模块兼容性未在真机验证。
+- 容器会话失败：检查容器是否已创建、是否 Debian/Ubuntu、能否 `apt-get update`；
+  主机侧 APK/模块仍然已安装，可稍后重试。
+- 安装后仍未生效：root 模块需要重启；重启后再点一次 **一键配置**。
+
+### 设置里 Anland 相关项一直是红色
+
+先区分 Android 权限和 Anland 运行环境：
+
+```sh
+su -c 'ls -ld /data/adb/modules/anland-awl; ls -l /data/adb/modules/anland-awl/config.json /data/adb/modules/anland-awl/waylandbridge; pidof waylandbridge; tail -n 40 /data/local/tmp/awl_daemon.log'
+```
+
+- `/data/adb/modules/anland-awl` 不存在 → Anland root 模块没刷入，或刷入后没重启。
+  host APK 单独安装不会提供 daemon。
+- 目录存在但 `waylandbridge` 不存在/不可执行 → Anland 模块不完整，重新刷 `anland-awl.zip`。
+- daemon 不在运行 → 看 `awl_daemon.log`；常见原因是 SELinux/root 管理器不是
+  KernelSU/SukiSU，或模块刷入后没有重启。
+- `Droidspaces` 显示红色但容器列表正常 → 旧版 DroidDesk 只查 `PATH`；0.1.6 起会同时
+  检查 `/data/local/Droidspaces/bin/droidspaces`。
 - 用 `am` 启动窗口后再 `am task resize`，首次打开可能有一帧全屏/默认尺寸。
 - 关闭单个 Anland 窗口不能 `am force-stop com.anlandnext`（会关掉所有 Linux 窗口），需要 LSPosed/Anland binder 接口，当前版本暂不提供单窗口关闭。
 - 任务栏目前属于 HOME Activity，最大化窗口会遮住它；系统级悬浮任务栏在路线图中。

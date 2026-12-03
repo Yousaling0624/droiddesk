@@ -62,14 +62,68 @@ droidspaces -n '<name>' run "$(echo <BASE64> | base64 -d)"
 
 仓库：<https://github.com/SuperTurtleDev/anland>（GPL-3.0，`main` 分支为 6.x）
 
-### 2.1 组成
+DroidDesk 维护的 fork：<https://github.com/Yousaling0624/anland>
+（分支 `droiddesk`，只增加打包/签名工作流）。构建产物发布在滚动 prerelease
+`droiddesk-latest`，同时会被 DroidDesk 的 release job 附带发布。
+
+### 2.1 组成与获取
 
 | 组件 | 位置 | 作用 |
 | --- | --- | --- |
 | `waylandbridge` | `/data/adb/modules/anland-awl/` | root daemon：Wayland 协议 + GPU 渲染 |
-| host APK | `com.anlandnext` | 每个窗口一个 `AwlWindowActivity` |
+| host APK | `com.anlandnext` | 每个窗口一个 `AwlWindowActivity`，**单独安装不提供 daemon** |
+| root 模块 | `/data/adb/modules/anland-awl` | 刷入 `anland-awl.zip` 并重启后才有 `waylandbridge` |
 | `anlandx` | 容器内 | Xwayland + mini-wm + session D-Bus |
 | pulse | 宿主机 | PulseAudio → Android 音频 |
+
+获取方式：
+
+1. **应用内一键安装（推荐）**：DroidDesk 设置 → **一键安装并配置**。
+   `AnlandInstaller` 从
+   `https://github.com/Yousaling0624/anland/releases/download/droiddesk-latest/`
+   下载 `anland-wayland.apk`、`anland-awl.zip`、`anlandx.tar.gz` 和
+   `SHA256SUMS.txt`，逐个校验 SHA-256 后再执行 root 操作。
+2. **DroidDesk Release**：每个 DroidDesk prerelease 都附带同一批文件，可离线取用。
+3. **自行构建**：`git clone` fork 的 `droiddesk` 分支后运行 `make`（见上游 README）。
+
+签名：fork CI 用固定 keystore（secret `ANLAND_KEYSTORE_BASE64`，别名/密码
+`anland`）签名，保证覆盖升级。上游签名的 Anland APK 与 DroidDesk 构建签名不同，
+一键安装会在 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` 时自动卸载旧版后再装。
+
+### 2.1.1 自动安装流程
+
+`app/src/main/java/com/droiddesk/AnlandInstaller.kt`：
+
+1. 下载 `SHA256SUMS.txt`，解析 `sha256sum` 输出（兼容 `./name` 和 `*name`）。
+2. 下载三个组件，逐个校验 64 位十六进制 SHA-256；任一失败立即中止，不执行 root。
+3. 通过 root 把文件复制到 `/data/local/tmp/droiddesk-anland/`
+   （`RootShell.quote` 处理路径）。
+4. `pm install -r -d` 安装 host APK；签名不匹配时 `pm uninstall` 后重试。
+5. 依次尝试 `ksud module install`、`/data/adb/ksud`、`magisk --install-module`、
+   `apd module install`，并检查 `/data/adb/modules/anland-awl/module.prop`。
+6. 把 `anlandx.tar.gz` 复制到 `/data/local/tmp/awl/`（容器内 `/run/anland/`）。
+7. 如果选中了容器：必要时启动容器，在容器内选择桌面用户（设置里的启动用户，
+   或第一个 UID 1000–59999），安装 Debian/Ubuntu 构建依赖，解压 anlandx，
+   以该用户运行 `setupanlandx.sh`。非 Debian/Ubuntu 或失败只记为警告。
+8. 调用 `DeviceSetup.apply()` 写 freeform / `auto_attach` 并尝试启动 daemon。
+9. 返回 `rebootRequired=true`；设置页显示「重启设备以生效」。
+
+容器依赖（gcc、libx11-dev、libxcomposite-dev、xwayland、libcap-dev、meson、
+ninja-build 等）会自动 `apt-get install`；`apt-get build-dep` 在缺少 `deb-src`
+时会被忽略。GPU 专用 mesa 包需要按发行版选择，暂不自动下载。
+
+### 2.1.2 版本差异（重要）
+
+| | Anland 5.x | Anland 6.x |
+| --- | --- | --- |
+| 模式 | 整块 Linux 桌面串流 | 每个 Wayland toplevel 一个 Android Activity |
+| 模块 | `anland-daemon`（`display_daemon`） | `anland-awl`（`waylandbridge`） |
+| APK | `com.anland.consumer` | `com.anlandnext` |
+| 配置 | 无 `auto_attach` | `config.json` 的 `auto_attach` |
+| DroidDesk | 只能作为一个整桌面窗口 | 逐窗口映射到任务栏 |
+
+DroidDesk 的 Linux 窗口管理、`AwlWindowActivity` 识别、`auto_attach` 都按 6.x 实现；
+5.x 不在支持范围内。
 
 ### 2.2 配置
 

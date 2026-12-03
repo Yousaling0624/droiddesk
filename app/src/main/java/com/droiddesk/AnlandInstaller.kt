@@ -1,0 +1,361 @@
+package com.droiddesk
+
+import android.content.Context
+import com.droiddesk.linux.DsCli
+import com.droiddesk.linux.ShellUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/**
+ * Downloads the Anland components shipped with DroidDesk and installs them
+ * without asking the user to flash/install anything by hand:
+ *
+ *  1. `anland-wayland.apk` → `pm install` (host APK)
+ *  2. `anland-awl.zip`     → ksud / Magisk module install (root daemon)
+ *  3. `anlandx.tar.gz`     → copied into the Droidspaces runtime bind mount and
+ *                            configured inside the container as the desktop user
+ *
+ * Everything is fetched over HTTPS from the rolling `droiddesk-latest`
+ * release and verified against its `SHA256SUMS.txt` before any root command
+ * runs. No runtime dependency is added; downloads use HttpURLConnection.
+ *
+ * The container step is best-effort. Missing KernelSU/Magisk, an unselected
+ * container, a non-Debian container or a failed dependency build is reported
+ * as a warning, while the host APK and root module stay installed.
+ */
+class AnlandInstaller(private val context: Context) {
+
+    data class Outcome(
+        val moduleInstalled: Boolean,
+        val containerConfigured: Boolean,
+        val rebootRequired: Boolean,
+        val warnings: List<String> = emptyList(),
+    ) {
+        fun summary(): String = buildString {
+            append("Anland 环境已安装")
+            append(if (containerConfigured) "（模块 + APK + 容器会话）" else "（模块 + APK）")
+            if (rebootRequired) append("，重启设备后生效")
+            if (warnings.isNotEmpty()) append("。").append(warnings.joinToString("；"))
+        }
+    }
+
+    suspend fun install(
+        container: String,
+        user: String,
+        onStep: (String) -> Unit,
+        onProgress: (Float) -> Unit,
+    ): Result<Outcome> = withContext(Dispatchers.IO) {
+        runCatching { doInstall(container, user, onStep, onProgress) }
+    }
+
+    private suspend fun doInstall(
+        container: String,
+        user: String,
+        onStep: (String) -> Unit,
+        onProgress: (Float) -> Unit,
+    ): Outcome {
+        val work = File(context.cacheDir, "anland-install").apply { mkdirs() }
+        work.listFiles()?.forEach { it.deleteRecursively() }
+
+        onStep("读取 Anland 组件校验和…")
+        val manifest = File(work, MANIFEST)
+        download(MANIFEST, manifest, null)
+        val expected = parseChecksums(manifest.readText())
+        if (expected.isEmpty()) throw IOException("Anland 校验和文件为空，已停止安装")
+
+        val files = LinkedHashMap<String, File>()
+        ASSETS.forEachIndexed { index, name ->
+            onStep("下载 Anland 组件：$name")
+            val file = File(work, name)
+            download(name, file) { fraction ->
+                onProgress(((index + fraction) / ASSETS.size).coerceIn(0f, 1f))
+            }
+            val want = expected[name]
+                ?: throw IOException("校验和缺少 $name，拒绝安装未经验证的组件")
+            val got = sha256Hex(file)
+            if (!got.equals(want, ignoreCase = true)) {
+                throw IOException("$name 校验失败（期望 $want，实际 $got）")
+            }
+            files[name] = file
+        }
+        onProgress(1f)
+
+        onStep("准备安装目录…")
+        stageFiles(files)
+
+        onStep("安装 Anland host APK…")
+        installApk("$STAGE/${ASSETS[0]}")
+
+        onStep("刷入 Anland root 模块…")
+        installModule("$STAGE/${ASSETS[1]}")
+
+        onStep("复制容器会话包…")
+        copyAnlandxToRuntime("$STAGE/${ASSETS[2]}")
+
+        var containerConfigured = false
+        val warnings = mutableListOf<String>()
+        if (container.isBlank()) {
+            warnings += "未选择 Droidspaces 容器，已跳过容器会话配置"
+        } else {
+            onStep("配置容器会话（首次会安装依赖并编译，可能较久）…")
+            val r = configureContainer(container, user)
+            if (r.isSuccess) {
+                containerConfigured = true
+            } else {
+                warnings += "容器会话配置失败：${r.exceptionOrNull()?.message}"
+            }
+        }
+
+        onStep("清理临时文件…")
+        runCatching { RootShell.exec("rm -rf ${RootShell.quote(STAGE)}", 15_000) }
+        runCatching { work.deleteRecursively() }
+
+        return Outcome(
+            moduleInstalled = true,
+            containerConfigured = containerConfigured,
+            rebootRequired = true,
+            warnings = warnings,
+        )
+    }
+
+    private fun download(name: String, dest: File, onProgress: ((Float) -> Unit)?): File {
+        val base = context.getString(R.string.anland_release_base).trimEnd('/')
+        val connection = (URL(assetUrl(base, name)).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "DroidDesk")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("下载 $name 失败：HTTP $code")
+            val total = connection.contentLengthLong
+            connection.inputStream.use { input ->
+                dest.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var read = 0L
+                    var reported = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (n == 0) continue
+                        output.write(buffer, 0, n)
+                        read += n
+                        if (onProgress != null && total > 0 && read - reported >= 256 * 1024) {
+                            reported = read
+                            onProgress((read.toDouble() / total).toFloat().coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            }
+            if (dest.length() == 0L) throw IOException("下载 $name 得到空文件")
+            return dest
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private suspend fun stageFiles(files: Map<String, File>) {
+        val script = buildString {
+            appendLine("set -e")
+            appendLine("STAGE=${RootShell.quote(STAGE)}")
+            appendLine("rm -rf \"\$STAGE\"")
+            appendLine("mkdir -p \"\$STAGE\"")
+            files.forEach { (name, file) ->
+                appendLine("cp ${RootShell.quote(file.absolutePath)} \"\$STAGE/$name\"")
+            }
+            appendLine("chmod 644 \"\$STAGE\"/*")
+        }
+        val r = RootShell.exec(script, 60_000)
+        if (!r.ok) throw IOException("复制组件到 $STAGE 失败：${r.firstError()}")
+    }
+
+    private suspend fun installApk(apk: String) {
+        val script = """
+            set -e
+            APK=${RootShell.quote(apk)}
+            OUT=${'$'}(pm install -r -d "${'$'}APK" 2>&1) || {
+              case "${'$'}OUT" in
+                *INSTALL_FAILED_UPDATE_INCOMPATIBLE*|*signatures\ do\ not\ match*|*Signature*)
+                  pm uninstall com.anlandnext >/dev/null 2>&1 || true
+                  OUT=${'$'}(pm install -r -d "${'$'}APK" 2>&1) || { echo "${'$'}OUT"; exit 1; }
+                  echo "已卸载上游签名版本并重新安装"
+                  ;;
+                *) echo "${'$'}OUT"; exit 1 ;;
+              esac
+            }
+            pm path com.anlandnext >/dev/null
+            echo "${'$'}OUT"
+        """.trimIndent()
+        val r = RootShell.exec(script, 180_000)
+        if (!r.ok) throw IOException("安装 host APK 失败：${r.firstError()}")
+    }
+
+    private suspend fun installModule(zip: String) {
+        val script = """
+            set -e
+            ZIP=${RootShell.quote(zip)}
+            if command -v ksud >/dev/null 2>&1; then
+              ksud module install "${'$'}ZIP"
+            elif [ -x /data/adb/ksud ]; then
+              /data/adb/ksud module install "${'$'}ZIP"
+            elif command -v magisk >/dev/null 2>&1; then
+              magisk --install-module "${'$'}ZIP"
+            elif command -v apd >/dev/null 2>&1; then
+              apd module install "${'$'}ZIP"
+            else
+              echo "未找到 KernelSU/SukiSU (ksud)、Magisk 或 APatch (apd)，无法自动刷入模块"
+              exit 1
+            fi
+            [ -f /data/adb/modules/anland-awl/module.prop ] || {
+              echo "模块安装后仍未找到 /data/adb/modules/anland-awl/module.prop"
+              exit 1
+            }
+            echo "module_version=${'$'}(sed -n 's/^version=//p' /data/adb/modules/anland-awl/module.prop | head -n 1)"
+        """.trimIndent()
+        val r = RootShell.exec(script, 180_000)
+        if (!r.ok) throw IOException("刷入 root 模块失败：${r.firstError()}")
+    }
+
+    private suspend fun copyAnlandxToRuntime(tar: String) {
+        val script = """
+            set -e
+            mkdir -p /data/local/tmp/awl
+            cp ${RootShell.quote(tar)} /data/local/tmp/awl/anlandx.tar.gz
+            chmod 644 /data/local/tmp/awl/anlandx.tar.gz
+        """.trimIndent()
+        val r = RootShell.exec(script, 60_000)
+        if (!r.ok) throw IOException("复制 anlandx 到运行时目录失败：${r.firstError()}")
+    }
+
+    private fun configureContainer(container: String, user: String): Result<Unit> {
+        try {
+            if (DsCli.pid(container) <= 0) {
+                val start = DsCli.start(container)
+                if (!start.ok) {
+                    return Result.failure(
+                        IllegalStateException("启动容器失败：${start.error ?: start.stderr.trim()}")
+                    )
+                }
+                if (!DsCli.awaitRunning(container, 120_000)) {
+                    return Result.failure(IllegalStateException("容器 $container 启动超时"))
+                }
+            }
+            val safeUser = user.trim().takeIf {
+                it != "auto" && it.matches(Regex("[A-Za-z_][A-Za-z0-9._-]*"))
+            }.orEmpty()
+            val r = DsCli.runSh(container, containerScript(safeUser), 30 * 60_000)
+            if (r.ok) return Result.success(Unit)
+            val detail = r.error
+                ?: r.stderr.trim().lineSequence().lastOrNull { it.isNotBlank() }
+                ?: "exit ${r.exit}"
+            return Result.failure(IllegalStateException(detail))
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return Result.failure(IllegalStateException("容器会话配置被中断"))
+        }
+    }
+
+    private fun containerScript(user: String): String {
+        val userLine = if (user.isBlank()) "" else "U=${ShellUtils.shQuote(user)}"
+        return """
+            set +e
+            export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${'$'}PATH"
+            LOG=/tmp/droiddesk-anlandx.log
+            : > "${'$'}LOG"
+            (
+              set -e
+              TAR=/run/anland/anlandx.tar.gz
+              [ -f "${'$'}TAR" ] || {
+                echo "容器内找不到 ${'$'}TAR：/data/local/tmp/awl 未挂载到 /run/anland"
+                exit 1
+              }
+              U=
+              $userLine
+              if [ -z "${'$'}U" ]; then
+                U=${'$'}(awk -F: '${'$'}3 >= 1000 && ${'$'}3 < 60000 && ${'$'}1 != "nobody" {print ${'$'}1; exit}' /etc/passwd)
+              fi
+              [ -n "${'$'}U" ] || { echo "容器内没有可用的桌面用户"; exit 1; }
+              H=${'$'}(getent passwd "${'$'}U" | cut -d: -f6)
+              [ -n "${'$'}H" ] && [ -d "${'$'}H" ] || { echo "用户 ${'$'}U 的 home 不存在"; exit 1; }
+              if command -v apt-get >/dev/null 2>&1; then
+                export DEBIAN_FRONTEND=noninteractive
+                echo "apt: 安装容器内构建依赖…"
+                apt-get update -qq || true
+                apt-get install -y --no-install-recommends \
+                  gcc libx11-dev libxcomposite-dev xwayland libcap-dev meson ninja-build \
+                  pkg-config m4 patch ca-certificates curl || echo "apt 安装失败，继续尝试 setup"
+                apt-get build-dep -y bubblewrap xwayland >/dev/null 2>&1 || true
+              else
+                echo "非 Debian/Ubuntu 容器，跳过 apt 依赖"
+              fi
+              RUID=${'$'}(id -u "${'$'}U")
+              mkdir -p "/run/user/${'$'}RUID"
+              chown "${'$'}U:" "/run/user/${'$'}RUID" 2>/dev/null || true
+              chmod 700 "/run/user/${'$'}RUID" 2>/dev/null || true
+              loginctl enable-linger "${'$'}U" >/dev/null 2>&1 || true
+              rm -rf "${'$'}H/anlandx"
+              tar -xzf "${'$'}TAR" -C "${'$'}H"
+              chown -R "${'$'}U:" "${'$'}H/anlandx" 2>/dev/null || true
+              su - "${'$'}U" -c "cd '${'$'}H/anlandx' && bash setupanlandx.sh"
+              if [ -f "${'$'}H/.anlandx" ]; then
+                echo "DISPLAY=${'$'}(cat '${'$'}H/.anlandx')"
+              else
+                echo "warning: ~/.anlandx 尚未生成，查看 ${'$'}XDG_RUNTIME_DIR/anland-session.log"
+              fi
+            ) >> "${'$'}LOG" 2>&1
+            RC=${'$'}?
+            tail -n 80 "${'$'}LOG"
+            exit ${'$'}RC
+        """.trimIndent()
+    }
+
+    companion object {
+        private const val STAGE = "/data/local/tmp/droiddesk-anland"
+        private const val MANIFEST = "SHA256SUMS.txt"
+        private val ASSETS = listOf(
+            "anland-wayland.apk",
+            "anland-awl.zip",
+            "anlandx.tar.gz",
+        )
+
+        internal fun assetUrl(base: String, name: String): String =
+            base.trimEnd('/') + "/" + name
+
+        /**
+         * Parses `sha256sum` output (the release workflow hashes the whole
+         * directory, so names arrive as `./name`). The binary-mode `*name`
+         * marker is accepted too. Only 64-char hex digests are kept, so stray
+         * text is ignored.
+         */
+        internal fun parseChecksums(text: String): Map<String, String> =
+            text.lineSequence().mapNotNull { line ->
+                val parts = line.trim().split(Regex("\\s+"), limit = 2)
+                if (parts.size != 2) return@mapNotNull null
+                val hash = parts[0].lowercase()
+                if (hash.length != 64 || hash.any { it !in "0123456789abcdef" }) {
+                    return@mapNotNull null
+                }
+                val name = parts[1].removePrefix("*").substringAfterLast('/')
+                if (name.isBlank()) null else name to hash
+            }.toMap()
+
+        internal fun sha256Hex(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+    }
+}

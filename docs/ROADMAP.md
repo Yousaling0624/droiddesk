@@ -7,6 +7,8 @@
 - [x] root 命令层：`am` 窗口化启动、任务列表、resize/focus
 - [x] Droidspaces `.desktop` 读取与启动
 - [x] 应用内一键配置 + 启动时自动修复
+- [x] 应用内一键安装 Anland 环境（APK + root 模块 + anlandx，SHA-256 校验）
+- [x] Anland fork 的独立构建/发布，产物随 DroidDesk Release 分发
 - [x] adb / headless 初始化脚本（备用）
 - [ ] 真机编译/安装验证
 
@@ -15,6 +17,7 @@
 - [ ] 确认 crDroid Android 17 的 Desktop Windowing 状态
 - [ ] Android 应用稳定进入 freeform、默认 bounds 正确
 - [ ] Anland 窗口自动出现并可 resize
+- [ ] 验证应用内一键安装（KernelSU/SukiSU、Magisk、APatch）
 - [ ] 任务栏正确区分 Android / Linux 窗口
 - [ ] 单窗口关闭（LSPosed `removeTask` 或 Anland binder）
 - [ ] 图标：Android 应用图标、Linux `.desktop` 图标

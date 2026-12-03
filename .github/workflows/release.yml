@@ -84,12 +84,35 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump resources "$APK" \
             | grep -A3 'xposed_scope' | grep -q 'android'
 
-      - name: Collect APK and checksum
+      - name: Fetch Anland components from the fork release
+        env:
+          ANLAND_REPO: ${{ github.repository_owner }}/anland
+          ANLAND_RELEASE_TAG: droiddesk-latest
         run: |
           mkdir -p dist
+          BASE="https://github.com/${ANLAND_REPO}/releases/download/${ANLAND_RELEASE_TAG}"
+          for f in anland-wayland.apk anland-awl.zip anlandx.tar.gz \
+                   anland-awllib.aar ANLAND_VERSION.txt SHA256SUMS.txt; do
+            curl -fL --retry 3 --retry-delay 2 -o "dist/$f" "$BASE/$f"
+          done
+          for f in anland-wayland.apk anland-awl.zip anlandx.tar.gz \
+                   anland-awllib.aar ANLAND_VERSION.txt; do
+            test -s "dist/$f" || { echo "::error::missing Anland artifact $f"; exit 1; }
+          done
+          unzip -l dist/anland-awl.zip | grep -q waylandbridge
+          unzip -l dist/anland-wayland.apk | grep -q AndroidManifest.xml
+          tar tzf dist/anlandx.tar.gz | grep -q 'anlandx/setupanlandx.sh'
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          cat dist/ANLAND_VERSION.txt
+
+      - name: Collect APK, Anland components and checksums
+        run: |
           cp app/build/outputs/apk/release/app-release.apk \
             "dist/DroidDesk-$VERSION_NAME.apk"
-          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
+          # Exclude the Anland manifest itself; dist is re-hashed as one set.
+          (cd dist && sha256sum $(find . -maxdepth 1 -type f \
+            ! -name SHA256SUMS.txt | sort) > SHA256SUMS.txt)
+          ls -la dist
           cat dist/SHA256SUMS.txt
 
       - name: Upload build artifacts
@@ -106,7 +129,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Download APKs
+      - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
           name: droiddesk-apks
@@ -123,20 +146,43 @@ jobs:
           - `DroidDesk-<version>.apk` — desktop shell and LSPosed module in one
             APK (Compose UI, taskbar, window management, Droidspaces/Anland
             integration, system_server hooks).
-          - `SHA256SUMS.txt` — checksum.
+          - `anland-wayland.apk` — Anland 6.x host APK (`com.anlandnext`);
+            one Android Activity per Linux window.
+          - `anland-awl.zip` — Anland 6.x KernelSU/SukiSU root module
+            (`waylandbridge` daemon + PulseAudio bridge).
+          - `anlandx.tar.gz` — in-container Anland session (anland-session,
+            Xwayland, mini-wm); extract and run `setupanlandx.sh` in the
+            container.
+          - `anland-awllib.aar` — Anland client library for window
+            list/events/hosting (used by future DroidDesk integration).
+          - `ANLAND_VERSION.txt`, `SHA256SUMS.txt` — build provenance and
+            checksums.
 
-          Install the APK, enable the **DroidDesk** module in LSPosed, confirm
-          the recommended scope **System Framework** (declared in the APK),
-          reboot, then use **Settings → 一键配置** inside the app. No adb setup
-          script is required.
+          ## Install
+
+          1. Install `DroidDesk-<version>.apk`, enable the **DroidDesk** module
+             in LSPosed, confirm the recommended scope **System Framework**
+             (declared in the APK), and reboot.
+          2. Flash `anland-awl.zip` in KernelSU/SukiSU and reboot (this provides
+             `/data/adb/modules/anland-awl` and the `waylandbridge` daemon).
+          3. Install `anland-wayland.apk`.
+          4. Inside the Linux container:
+             `tar xzf anlandx.tar.gz && bash anlandx/setupanlandx.sh`.
+          5. Open DroidDesk → Settings → **一键配置**.
+             No adb setup script is required.
+
+          The Anland APK is signed with a DroidDesk-maintained stable key so
+          successive releases upgrade-install over each other. Installing over
+          an Anland APK signed by upstream requires uninstalling it first
+          (signature mismatch).
 
           ## Requirements
 
           - Android 16+/17 device with freeform / desktop windowing (target:
             MateBook E Go running crDroid, Android 17, mainline Linux kernel).
-          - Root access and LSPosed.
+          - Root access (KernelSU / SukiSU recommended) and LSPosed.
           - Droidspaces with a Linux container.
-          - Anland 6.x (`waylandbridge` daemon + `com.anlandnext` host).
+          - Anland 6.x components from this release.
           - The in-app **一键配置** button enables freeform/resizable and sets
             `auto_attach=1`; `scripts/setup-device.sh` remains as a headless
             fallback.
@@ -148,13 +194,21 @@ jobs:
           **not yet verified**. Expect rough edges; bug reports with logcat are
           welcome.
           EOF
+          {
+            echo
+            echo "## Anland build provenance"
+            echo
+            echo '```'
+            cat dist/ANLAND_VERSION.txt
+            echo '```'
+          } >> release-notes.md
 
       - name: Create tag and release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v0.1.${{ github.run_number }}
         run: |
-          gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt \
+          gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "DroidDesk ${{ env.VERSION_NAME }} (alpha)" \

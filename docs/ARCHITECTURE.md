@@ -62,6 +62,11 @@ LSPosed 的安全边界，应用内一键配置无法代替。
   - 容器内：`anland-session`（Xwayland + mini-wm）、`~/.anlandx-env`。
   - Droidspaces 通过 bind mount 把 `/data/local/tmp/awl` 映射到容器 `/run/anland`。
   - Linux 应用启动环境必须包含 `XDG_RUNTIME_DIR=/run/anland`、`WAYLAND_DISPLAY=wayland-0`、KGSL/Mesa 变量（已由移植的 `DsCli` 提供）。
+  - 组件由 DroidDesk 维护的 Anland fork（分支 `droiddesk`）构建，发布在
+    `droiddesk-latest` 并随 DroidDesk Release 附带。
+  - `AnlandInstaller` 在应用内完成下载、SHA-256 校验、APK 安装、root 模块刷入
+    （ksud/Magisk/apd）和容器会话配置；刷模块后必须重启才能加载 SELinux 与开机服务。
+  - 安装是幂等的：已安装时「一键配置」只补写设置，不重复下载。
 
 ## 3. Android 窗口化
 
@@ -153,6 +158,11 @@ Chromium/Electron 拒绝 root 运行，因此默认使用容器内第一个非 r
 - LSPosed 权限放行只针对 DroidDesk 的 UID；但 DroidDesk 本身拥有 root 能力，因此 DroidDesk 的代码/更新必须可信。
 - 应用内「一键配置」与 `scripts/setup-device.sh` 都会修改系统设置和 Anland 配置；
   会重启 Anland daemon（现有 Linux 窗口关闭）。
+- 应用内「一键安装」需要 `INTERNET` 权限，只从 HTTPS GitHub Release 下载
+  Anland 组件，并在任何 root 命令前用 Release 的 `SHA256SUMS.txt` 校验；
+  校验失败立即中止。HTTPS 提供传输完整性，发布权限仍由 GitHub 仓库控制。
+- APK 安装使用 `pm install`，模块刷入使用 `ksud` / `magisk` / `apd`；
+  两者都以 root 执行，等同于用户手动安装同一文件。
 - LSPosed 模块授权无法由应用自动完成，必须由用户在 LSPosed Manager 中启用并重启。
 - 不把 `su` 密码、签名密钥、设备序列号提交到仓库。
 

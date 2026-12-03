@@ -587,26 +587,121 @@ private fun SettingsDialog(state: DesktopUiState, viewModel: DesktopViewModel, o
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         SetupLine("freeform 支持", s.freeform)
                         SetupLine("可缩放 Activity", s.forceResizable)
-                        SetupLine("Anland host APK", s.hostApk)
+                        SetupLine("Anland 6.x APK", s.hostApk)
+                        SetupLine(
+                            "Anland 6.x root 模块",
+                            s.moduleDir,
+                            if (s.moduleDir) "已安装" else "需刷 anland-awl.zip",
+                        )
                         SetupLine("Anland auto_attach", s.autoAttach)
-                        SetupLine("Anland daemon", s.daemonRunning)
-                        SetupLine("Droidspaces", s.droidspaces)
+                        SetupLine(
+                            "Anland daemon",
+                            s.daemonRunning,
+                            if (s.daemonRunning) "运行中" else "未运行",
+                        )
+                        SetupLine("Wayland socket", s.socket)
+                        SetupLine(
+                            "Droidspaces",
+                            s.droidspaces,
+                            s.droidspacesPath.substringAfterLast('/').ifBlank { "未找到" },
+                        )
                         SetupLine(
                             "LSPosed hook",
                             s.hookActive,
                             if (s.hookActive) "已激活" else "未检测到",
                         )
+                        Text(
+                            "Anland 版本：模块 ${s.moduleVersion.ifBlank { "未安装" }}" +
+                                " · APK ${s.hostApkVersion.ifBlank { "未安装" }}",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!s.daemonRunning && s.daemonLog.isNotBlank()) {
+                            Text(
+                                "daemon 日志：${s.daemonLog}",
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (s.anland5Detected) {
+                            Text(
+                                "检测到 Anland 5.x（com.anland.consumer / anland-daemon）。" +
+                                    "5.x 输出整块 Linux 桌面，不是逐窗口；DroidDesk 的窗口化集成需要 Anland 6.x。",
+                                fontSize = 10.sp,
+                                color = Bad,
+                            )
+                        }
                     }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(onClick = viewModel::applySetup, enabled = !state.setupBusy) {
-                        Text(if (state.setupBusy) "配置中…" else "一键配置")
+                    Button(
+                        onClick = viewModel::applySetup,
+                        enabled = !state.setupBusy && !state.anlandBusy,
+                    ) {
+                        Text(
+                            when {
+                                state.anlandBusy -> "安装中…"
+                                state.setupBusy -> "配置中…"
+                                s == null || !s.hostApk || !s.moduleDir -> "一键安装并配置"
+                                else -> "一键配置"
+                            }
+                        )
                     }
-                    TextButton(onClick = viewModel::refreshSetup) { Text("重新检测") }
+                    TextButton(
+                        onClick = viewModel::refreshSetup,
+                        enabled = !state.anlandBusy,
+                    ) { Text("重新检测") }
+                    TextButton(
+                        onClick = viewModel::installAnlandEnvironment,
+                        enabled = !state.anlandBusy,
+                    ) {
+                        Text(
+                            if (s != null && s.hostApk && s.moduleDir) {
+                                "更新 Anland 组件"
+                            } else {
+                                "安装 Anland 组件"
+                            }
+                        )
+                    }
                 }
+                if (state.anlandBusy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        buildString {
+                            append(state.anlandStep ?: "正在安装 Anland 环境…")
+                            state.anlandProgress?.let {
+                                append("（下载 ${(it * 100).toInt()}%）")
+                            }
+                        },
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (state.anlandReboot) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(onClick = viewModel::rebootDevice) { Text("重启设备以生效") }
+                        Text(
+                            "Anland root 模块需要重启后加载",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    "一键安装会自动下载 DroidDesk 发布的 Anland 组件：安装 host APK、" +
+                        "刷入 root 模块并配置容器会话（需要 root + KernelSU/SukiSU/Magisk）。" +
+                        "刷入模块后需要重启；不选容器时只安装主机侧组件。",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(
                         checked = state.autoSetup,

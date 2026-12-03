@@ -30,6 +30,10 @@ data class DesktopUiState(
     val rootOk: Boolean? = null,
     val setup: DeviceSetup.Status? = null,
     val setupBusy: Boolean = false,
+    val anlandBusy: Boolean = false,
+    val anlandStep: String? = null,
+    val anlandProgress: Float? = null,
+    val anlandReboot: Boolean = false,
     val autoSetup: Boolean = false,
     val message: String? = null,
 )
@@ -247,7 +251,17 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
 
     /** One tap: freeform + resizable + Anland auto_attach + daemon restart. */
     fun applySetup() {
-        if (_state.value.setupBusy) return
+        if (_state.value.setupBusy || _state.value.anlandBusy) return
+        val current = _state.value.setup
+        if (current == null) {
+            refreshSetup()
+            return
+        }
+        // Nothing to configure until the components exist: install them first.
+        if (!current.hostApk || !current.moduleDir) {
+            installAnlandEnvironment()
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(setupBusy = true) }
             val r = deviceSetup.apply()
@@ -262,10 +276,22 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
                         setup = s,
                         autoSetup = true,
                         message = when {
-                            !s.settingsReady -> "freeform 设置写入失败，请检查 root 权限"
-                            !s.anlandConfigured ->
-                                "桌面窗口设置已开启；Anland 未就绪（检查 host APK 与模块）"
-                            !s.daemonRunning -> "配置已写入，Anland daemon 未运行，可重启设备后再试"
+                            !s.settingsReady ->
+                                "freeform 设置写入失败，请检查 root 权限"
+                            s.anland5Detected && !s.anlandConfigured ->
+                                "检测到 Anland 5.x（整块桌面串流）。请先卸载 5.x（com.anland.consumer / anland-daemon），再点『安装 Anland 组件』安装 6.x"
+                            !s.moduleDir ->
+                                "已开启桌面窗口；未检测到 Anland 6.x root 模块，请点『安装 Anland 组件』重试"
+                            !s.hostApk ->
+                                "已开启桌面窗口；未安装 Anland host APK，请点『安装 Anland 组件』重试"
+                            !s.autoAttach ->
+                                "Anland 配置写入失败，请检查 /data/adb/modules/anland-awl/config.json"
+                            !s.daemonRunning -> buildString {
+                                append("配置已写入，但 Anland daemon 未启动")
+                                if (s.daemonLog.isNotBlank()) append("：").append(s.daemonLog)
+                            }
+                            !s.socket ->
+                                "Anland daemon 已启动，但 Wayland socket 未创建"
                             else -> "系统集成已开启：freeform + Anland auto_attach"
                         },
                     )
@@ -273,6 +299,59 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 _state.update { it.copy(setupBusy = false, message = r.exceptionOrNull()?.message) }
                 refreshSetup()
+            }
+        }
+    }
+
+    /**
+     * One-tap Anland environment install. Also used by [applySetup] when the
+     * host APK or root module is missing. The container step is best-effort;
+     * the module always needs a reboot, surfaced through [DesktopUiState.anlandReboot].
+     */
+    fun installAnlandEnvironment() {
+        if (_state.value.anlandBusy || _state.value.setupBusy) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    anlandBusy = true,
+                    anlandStep = "准备安装 Anland 环境…",
+                    anlandProgress = null,
+                    anlandReboot = false,
+                    message = null,
+                )
+            }
+            val current = _state.value
+            val r = deviceSetup.installAnland(
+                container = current.activeContainer,
+                user = settings.launchUser,
+                onStep = { step -> _state.update { it.copy(anlandStep = step) } },
+                onProgress = { p -> _state.update { it.copy(anlandProgress = p) } },
+            )
+            val s = deviceSetup.status()
+            if (r.isSuccess) settings.autoSetup = true
+            _state.update {
+                it.copy(
+                    anlandBusy = false,
+                    anlandStep = null,
+                    anlandProgress = null,
+                    anlandReboot = r.getOrNull()?.rebootRequired ?: false,
+                    setup = s,
+                    autoSetup = settings.autoSetup,
+                    message = r.fold(
+                        onSuccess = { o -> o.summary() },
+                        onFailure = { e -> "Anland 安装失败：${e.message}" },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun rebootDevice() {
+        viewModelScope.launch {
+            _state.update { it.copy(message = "正在重启…") }
+            val r = deviceSetup.reboot()
+            if (r.isFailure) {
+                _state.update { it.copy(message = r.exceptionOrNull()?.message) }
             }
         }
     }

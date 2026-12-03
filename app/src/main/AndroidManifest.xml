@@ -5,6 +5,7 @@
          (later) draw the system-level taskbar overlay. Use <queries> rather
          than QUERY_ALL_PACKAGES; launcher activities + the Anland host are
          all this shell needs to see. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -16,6 +17,7 @@
         </intent>
         <package android:name="com.anlandnext" />
         <package android:name="com.anland" />
+        <package android:name="com.anland.consumer" />
     </queries>
 
     <application

@@ -12,6 +12,8 @@ It integrates with / derives code from:
 
 - Anland
   https://github.com/SuperTurtleDev/anland
+  DroidDesk maintenance fork: https://github.com/Yousaling0624/anland
+  (branch `droiddesk`, tracking upstream `main` / Anland 6.x)
   Copyright (C) Anland contributors
   GPL-3.0
 
@@ -22,3 +24,9 @@ It integrates with / derives code from:
 
 The Droidspaces CLI helper classes under app/src/main/java/com/droiddesk/linux/
 are adapted from anland-shell (package renamed) and remain GPL-3.0.
+
+DroidDesk releases also distribute Anland binaries built from the fork above
+(`anland-wayland.apk`, `anland-awl.zip`, `anlandx.tar.gz`,
+`anland-awllib.aar`). The corresponding source is the public `droiddesk`
+branch at the commit recorded in each release's `ANLAND_VERSION.txt`, in
+addition to the upstream repository.
