@@ -369,7 +369,10 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
                     anlandProgress = null,
                     anlandReboot = outcome?.rebootRequired ?: false,
                     anlandWarning = r.fold(
-                        onSuccess = { o -> o.warnings.joinToString("；").ifBlank { null } },
+                        onSuccess = { o ->
+                            if (o.containerConfigured) null
+                            else o.warnings.joinToString("；").ifBlank { "容器会话未配置" }
+                        },
                         onFailure = { e -> "Anland 安装失败：${e.message}" },
                     ),
                     setup = s,
