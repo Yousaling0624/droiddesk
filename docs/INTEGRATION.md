@@ -152,7 +152,7 @@ DroidDesk 的 Linux 窗口管理、`AwlWindowActivity` 识别、`auto_attach` �
 su -c 'pkill -f "[w]aylandbridge"; sh /data/adb/modules/anland-awl/service.sh'
 ```
 
-DroidDesk 设置里的 **一键配置** 会写入上面这些值并重启 daemon；`scripts/setup-device.sh`
+DroidDesk 设置里的 **一键安装并配置**（组件已安装时是 **一键配置**）会写入上面这些值并重启 daemon；`scripts/setup-device.sh`
 只是 adb / headless 备用路径。
 
 ### 2.3 daemon attach 命令

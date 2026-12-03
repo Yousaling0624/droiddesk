@@ -36,7 +36,7 @@ toplevel 映射成原生 Android Activity；root 命令层负责启动、缩放�
   ```
 - 纯逻辑（解析、边界计算、状态转换）必须放在可单测的类中并补单测；
   不删除、跳过或削弱已有测试。
-- 部署：`scripts/deploy.sh` 安装 debug APK；设备配置优先用应用内「一键配置」，
+- 部署：`scripts/deploy.sh` 安装 debug APK；设备配置优先用应用内「一键安装并配置」，
   `scripts/setup-device.sh` 仅作 adb / headless 备用。LSPosed 模块授权必须由用户手动完成。
 - 发布：push `main` → `.github/workflows/release.yml` → GitHub Actions 构建并发布
   prerelease（`v0.1.<run_number>`）

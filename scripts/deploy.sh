@@ -26,7 +26,7 @@ DroidDesk installed.
 
 Next:
   1. Open LSPosed Manager and enable "DroidDesk" (scope: System Framework).
-  2. Reboot, then open DroidDesk -> Settings -> "一键配置".
+  2. Reboot, then open DroidDesk -> Settings -> "一键安装并配置".
      (scripts/setup-device.sh is only a headless fallback for adb provisioning.)
   3. Set DroidDesk as the default Home if desired:
        adb shell cmd package set-home-activity com.droiddesk/.MainActivity
