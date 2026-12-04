@@ -483,17 +483,53 @@ public final class DsCli {
          * HOME/USER/PATH for the desktop user and the snippet is
          * base64-wrapped again so nothing needs re-escaping. systemd-run
          * returns once the unit is started — no detached fallback: a down
-         * user manager must fail the launch, not mask it. */
-        StringBuilder inner = new StringBuilder("cd ~ 2>/dev/null\n");
+         * user manager must fail the launch, not mask it.
+         *
+         * The app's output is captured per launch and its exit status written
+         * by the unit wrapper. A fast crash (no display, missing GL driver,
+         * bad .desktop Exec) then becomes a visible error with the app's own
+         * message instead of a silently disappearing window. */
+        String unit = unitName(execArgs);
+        String runDir = "/run/user/" + (s.uid == null ? "0" : s.uid);
+        String logOut = runDir + "/droiddesk-" + unit + ".out";
+        String logErr = runDir + "/droiddesk-" + unit + ".err";
+        String rcFile = runDir + "/droiddesk-" + unit + ".rc";
+
+        StringBuilder app = new StringBuilder("cd ~ 2>/dev/null\n");
+        app.append(cmd).append('\n');
+        app.append("echo $? > ").append(ShellUtils.shQuote(rcFile)).append('\n');
+
+        StringBuilder inner = new StringBuilder();
         if (s.uid != null && !s.uid.isEmpty())
             inner.append("export XDG_RUNTIME_DIR=")
                  .append(ShellUtils.shQuote("/run/user/" + s.uid)).append('\n');
         if (s.bus != null)
             inner.append("export DBUS_SESSION_BUS_ADDRESS=")
                  .append(ShellUtils.shQuote(s.bus)).append('\n');
-        inner.append("systemd-run --user --quiet --collect --unit ")
-             .append(ShellUtils.shQuote(unitName(execArgs)))
-             .append(' ').append(envPfx).append(cmd);
+        inner.append("if ! systemd-run --user --quiet --collect --unit ")
+             .append(ShellUtils.shQuote(unit))
+             .append(" --property=StandardOutput=append:")
+             .append(ShellUtils.shQuote(logOut))
+             .append(" --property=StandardError=append:")
+             .append(ShellUtils.shQuote(logErr))
+             .append(' ').append(envPfx)
+             .append("sh -c ").append(ShellUtils.shQuote(app.toString()))
+             .append("; then\n")
+             .append("  exit 1\n")
+             .append("fi\n");
+        // systemd-run only reports whether the unit started. Give a quickly
+        // failing app a moment to exit, then surface its status and output.
+        inner.append("sleep 3\n")
+             .append("if [ -f ").append(ShellUtils.shQuote(rcFile)).append(" ]; then\n")
+             .append("  app_rc=$(cat ").append(ShellUtils.shQuote(rcFile)).append(")\n")
+             .append("  if [ \"$app_rc\" != 0 ]; then\n")
+             .append("    echo \"应用启动失败（退出码 $app_rc）：\" >&2\n")
+             .append("    tail -n 20 ").append(ShellUtils.shQuote(logOut)).append(" >&2 2>/dev/null\n")
+             .append("    tail -n 20 ").append(ShellUtils.shQuote(logErr)).append(" >&2 2>/dev/null\n")
+             .append("    exit 1\n")
+             .append("  fi\n")
+             .append("fi\n");
+
         String b64 = Base64.encodeToString(
                 inner.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
         return runSh(name,
