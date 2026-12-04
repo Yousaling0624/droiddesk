@@ -236,10 +236,11 @@ headless 场景请从 Release 手动取 `anland-awl.zip` / `anland-wayland.apk`�
 
 - Release 版一键安装不需要联网（组件已内嵌）；本地开发构建会从 GitHub 下载组件。
   之后的启动/配置都不需要网络。
-- 容器会话配置面向 Debian/Ubuntu：会自动 `apt-get` 构建依赖并编译
-  mini-wm / bwrap / Xwayland。其他发行版会跳过并提示。
+- 容器会话配置面向 Debian/Ubuntu：会自动 `apt-get` 构建依赖、启用 `deb-src`
+  并编译 mini-wm / bwrap / 补丁版 Xwayland（anland 合成器需要补丁版，系统
+  Xwayland 会挂起或崩溃）。其他发行版会跳过并提示。
   GPU 加速用的 mesa-for-android-container 需按发行版选择，暂不自动下载；
-  系统 mesa 仍可运行，只是 Adreno/kgsl 性能可能不理想。
+  不装它时 Xwayland/GL 可能起不来，会话日志会给出具体原因。
 - Anland 6.x 上游仍在补齐 5.x 的完整桌面/虚拟键盘/无障碍功能；逐窗口模式可用，
   但不要期待与 5.x 完全等价。
 - 一键安装会替换上游签名的 `com.anlandnext`（签名不匹配时自动卸载旧版）。
@@ -263,8 +264,11 @@ headless 场景请从 Release 手动取 `anland-awl.zip` / `anland-wayland.apk`�
   `droidspaces -B /data/local/tmp/awl:/run/anland start` 添加。
   `anland-session` 是 systemd 用户服务：容器的 PID 1 必须是 systemd
   （用 `droidspaces --config ... start` 启动，而不是 `run` 进 shell），并且容器内
-  有 `libpam-systemd`。设置页出现「容器内未安装 anland-session」时可以点
-  **重试配置容器会话**，只重跑容器步骤并显示日志尾部；主机侧 APK/模块保留。
+  有 `libpam-systemd`。设置页出现「容器内未安装 anland-session」或容器会话失败时
+  可以点 **重试配置容器会话**，只重跑容器步骤；失败信息会附带用户服务
+  `/run/user/<uid>/anland-session.log` 的尾部，直接显示 Xwayland/会话失败原因。
+  如果刚刷入或更新 root 模块，先重启设备（Anland daemon 重启后才会创建
+  `/run/anland/wayland-0`），再重试容器会话；主机侧 APK/模块保留。
 - 安装后仍未生效：root 模块需要重启；重启后再点一次 **一键配置**。
 
 ### 设置里 Anland 相关项一直是红色

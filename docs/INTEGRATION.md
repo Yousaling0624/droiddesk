@@ -119,11 +119,15 @@ DroidDesk 维护的 fork：<https://github.com/Yousaling0624/anland>
 9. 返回 `rebootRequired=true`；设置页显示「重启设备以生效」。
 
 容器依赖（gcc、libc6-dev、libx11-dev、libxcomposite-dev、xwayland、libcap-dev、
-meson、ninja-build、libpam-systemd 等）会自动 `apt-get install`。`libc6-dev` 必须
-显式列出：`gcc` 只 Recommends 它，配合 `--no-install-recommends` 会被跳过，导致
-`Xlib.h` 找不到 `sys/types.h`。`apt-get build-dep` 在缺少 `deb-src` 时会被忽略。
-安装后脚本会逐个用 `dpkg -s` 复查并打印缺失包名。GPU 专用 mesa 包需要按发行版
-选择，暂不自动下载。
+meson、ninja-build、libpam-systemd、libgl1-mesa-dri、libgbm1 等）会自动
+`apt-get install`。`libc6-dev` 必须显式列出：`gcc` 只 Recommends 它，配合
+`--no-install-recommends` 会被跳过，导致 `Xlib.h` 找不到 `sys/types.h`。
+容器默认通常只有 `deb` 源；脚本会先启用 `deb-src` 再执行
+`apt-get build-dep xwayland`，以便编译打过补丁的 Xwayland——anland 合成器需要
+补丁版，系统 Xwayland 会挂起或崩溃。安装后脚本会逐个用 `dpkg -s` 复查并打印
+缺失包名。会话服务失败时会附带 `/run/user/<uid>/anland-session.log` 的尾部，
+直接给出 Xwayland/会话启动失败的原因。GPU 专用的
+mesa-for-android-container 包需要按发行版选择，暂不自动下载。
 
 `anland-session` 是 systemd **用户**服务：容器必须由 systemd 作为 PID 1 启动
 （用 `droidspaces --config ... start`，不要用 `run` 直接进 shell），并且

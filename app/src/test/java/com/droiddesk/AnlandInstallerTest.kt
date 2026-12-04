@@ -23,6 +23,10 @@ class AnlandInstallerTest {
             "meson",
             "ninja-build",
             "libpam-systemd",
+            // Xwayland 的 glamor 需要 DRI 驱动；缺 libgl1-mesa-dri 时会话
+            // 服务启动即退出。
+            "libgl1-mesa-dri",
+            "libgbm1",
         ).forEach { assertTrue("$it 是容器会话构建/运行所需", it in packages) }
         assertEquals("依赖列表不应有重复项", packages.size, packages.toSet().size)
     }

@@ -459,6 +459,23 @@ class AnlandInstaller(private val context: Context) {
               if command -v apt-get >/dev/null 2>&1; then
                 export DEBIAN_FRONTEND=noninteractive
                 echo "apt: 安装容器内构建依赖…"
+                # setupanlandx.sh builds the vendored (patched) Xwayland, and
+                # its build dependencies come from `apt-get build-dep
+                # xwayland`. That needs deb-src index entries; Ubuntu/Debian
+                # images normally ship deb only, so enable deb-src before
+                # update. This only fetches the Sources index — no distro
+                # source package is downloaded or installed.
+                if ! grep -rqsE '^Types:.*deb-src|^deb-src ' \
+                      /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
+                  echo "apt: 启用 deb-src（仅用于 build-dep）…"
+                  for f in /etc/apt/sources.list.d/*.sources; do
+                    [ -f "${'$'}f" ] || continue
+                    sed -i 's/^Types: deb${'$'}/Types: deb deb-src/' "${'$'}f"
+                  done
+                  if [ -f /etc/apt/sources.list ]; then
+                    sed -i 's/^deb \(.*\)${'$'}/deb \1\ndeb-src \1/' /etc/apt/sources.list
+                  fi
+                fi
                 apt-get update -qq || true
                 # libpam-systemd is required: without pam_systemd the systemd
                 # --user manager cannot start (anland-session is a user unit).
@@ -478,8 +495,10 @@ class AnlandInstaller(private val context: Context) {
                       || echo "apt: ${'$'}p 安装失败，继续"
                   done
                 fi
-                apt-get build-dep -y bubblewrap >/dev/null 2>&1 || true
-                apt-get build-dep -y xwayland >/dev/null 2>&1 || true
+                apt-get build-dep -y bubblewrap >/dev/null 2>&1 \
+                  || echo "warning: apt-get build-dep bubblewrap 失败，bwrap 可能编译失败"
+                apt-get build-dep -y xwayland >/dev/null 2>&1 \
+                  || echo "warning: apt-get build-dep xwayland 失败，补丁版 Xwayland 可能编译失败（系统 Xwayland 无法在 anland 合成器上正常启动）"
                 # Surface the package that apt could not install instead of a
                 # raw compiler error later (e.g. missing libc6-dev headers).
                 for p in ${'$'}APT_PKGS; do
@@ -500,11 +519,29 @@ class AnlandInstaller(private val context: Context) {
                 i=${'$'}((i + 1)); sleep 1
               done
               [ -S "/run/user/${'$'}RUID/bus" ] || echo "warning: /run/user/${'$'}RUID/bus 未出现，systemd 用户实例可能未启动（loginctl 是否可用？）"
+              # anland-session connects Xwayland to the daemon's socket. Check
+              # the container view before starting: a freshly flashed root
+              # module needs a reboot before the daemon creates it.
+              [ -S /run/anland/wayland-0 ] \
+                || echo "warning: 容器内看不到 /run/anland/wayland-0，Anland daemon 可能未运行；若刚刷入模块，请先重启设备再重试。"
               rm -rf "${'$'}H/anlandx"
               tar -xzf "${'$'}TAR" -C "${'$'}H"
               chown -R "${'$'}U:" "${'$'}H/anlandx" 2>/dev/null || true
+              SESSION_OK=1
               if ! su - "${'$'}U" -c "cd '${'$'}H/anlandx' && bash setupanlandx.sh"; then
+                SESSION_OK=0
                 echo "setupanlandx.sh 执行失败（见上方输出）"
+              fi
+              # The unit appends its output to anland-session.log, so
+              # `systemctl status` only exposes the exit code. Always print
+              # the log tail: it carries the real reason Xwayland/session
+              # startup failed.
+              if [ -f "/run/user/${'$'}RUID/anland-session.log" ]; then
+                echo "--- anland-session.log（最后 40 行）---"
+                tail -n 40 "/run/user/${'$'}RUID/anland-session.log"
+                echo "--- anland-session.log 结束 ---"
+              fi
+              if [ "${'$'}SESSION_OK" -ne 1 ]; then
                 exit 1
               fi
               [ -x "${'$'}H/.local/bin/anland-session" ] || {
@@ -560,6 +597,18 @@ class AnlandInstaller(private val context: Context) {
             "ca-certificates",
             "curl",
             "libpam-systemd",
+            // Runtime GL stack the session and X11 apps need. Without a DRI
+            // driver (libgl1-mesa-dri) Xwayland's glamor cannot initialise,
+            // so the user unit exits immediately even though it installed.
+            "libegl-mesa0",
+            "libglx-mesa0",
+            "libgbm1",
+            "libgl1-mesa-dri",
+            "mesa-vulkan-drivers",
+            "libegl1",
+            "libgl1",
+            "libglx0",
+            "mesa-utils",
         )
 
         /**
