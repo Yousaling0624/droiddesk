@@ -336,41 +336,71 @@ public final class DsCli {
             "[ -n \"$ax\" ] && echo \"DISP=$ax\"\n" +
             "xa=$(ls /run/user/$uid/xauth_* 2>/dev/null | head -1)\n" +
             "[ -n \"$xa\" ] && echo \"XA=$xa\"\n" +
-            "[ -f \"$home/.anlandx-env\" ] && sed \"s/^/E_/\" \"$home/.anlandx-env\"\n";
+            "[ -f \"$home/.anlandx-env\" ] && sed \"s/^/E_/\" \"$home/.anlandx-env\"\n" +
+            /* Optional files must not decide the probe's exit status: without
+             * this, a missing ~/.anlandx-env made the caller report an
+             * existing account as "user not found in container". */
+            "exit 0\n";
 
     /** Probe one explicit user (empty output when the account doesn't exist). */
-    private static String userProbe(String user) {
+    static String userProbe(String user) {
         return "ent=$(getent passwd " + ShellUtils.shQuote(user) + ") || exit 0\n" +
                PROBE_EMIT;
     }
 
-    /** Session facts (uid/home/bus/disp/xauth) for one explicit user. */
-    private static SessionInfo probeSession(String name, String user) {
-        RootExec.Result r = runSh(name, userProbe(user), 15_000);
-        if (!r.ok)
-            return null;
+    /** Parse PROBE_EMIT output. Null when the account does not exist. */
+    static SessionInfo parseSession(String stdout) {
         SessionInfo s = new SessionInfo();
-        for (String line : r.stdout.split("\n")) {
-            int eq = line.indexOf('=');
-            if (eq <= 0)
-                continue;
-            String k = line.substring(0, eq).trim();
-            String v = line.substring(eq + 1).trim();
-            if (k.startsWith("E_") && k.length() > 2) {
-                s.anlandEnv.add(new String[]{k.substring(2), v});
-                continue;
-            }
-            switch (k) {
-                case "UID":  s.uid = v;  break;
-                case "USER": s.user = v; break;
-                case "HOME": s.home = v; break;
-                case "BUS":  s.bus = v;  break;
-                case "DISP": s.disp = v; break;
-                case "XA":   s.xa = v;   break;
-                default: break;
+        if (stdout != null) {
+            for (String line : stdout.split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq <= 0)
+                    continue;
+                String k = line.substring(0, eq).trim();
+                String v = line.substring(eq + 1).trim();
+                if (k.startsWith("E_") && k.length() > 2) {
+                    s.anlandEnv.add(new String[]{k.substring(2), v});
+                    continue;
+                }
+                switch (k) {
+                    case "UID":  s.uid = v;  break;
+                    case "USER": s.user = v; break;
+                    case "HOME": s.home = v; break;
+                    case "BUS":  s.bus = v;  break;
+                    case "DISP": s.disp = v; break;
+                    case "XA":   s.xa = v;   break;
+                    default: break;
+                }
             }
         }
         return s.user == null || s.user.isEmpty() ? null : s;
+    }
+
+    /** One session probe: either a session, or why the probe itself failed. */
+    private static final class Probe {
+        final SessionInfo session;   /* null when the account does not exist */
+        final String failure;        /* non-null when the probe could not run */
+
+        Probe(SessionInfo session, String failure) {
+            this.session = session;
+            this.failure = failure;
+        }
+    }
+
+    /** Session facts (uid/home/bus/disp/xauth) for one explicit user. */
+    private static Probe probeSession(String name, String user) {
+        RootExec.Result r = runSh(name, userProbe(user), 15_000);
+        if (!r.ok) {
+            String why = r.error;
+            if (why == null || why.isEmpty()) {
+                String err = r.stderr.trim();
+                int nl = err.lastIndexOf('\n');
+                why = err.isEmpty() ? "exit " + r.exit
+                        : err.substring(nl + 1).trim();
+            }
+            return new Probe(null, why);
+        }
+        return new Probe(parseSession(r.stdout), null);
     }
 
     /**
@@ -413,10 +443,18 @@ public final class DsCli {
             user = autoUser(name);
         SessionInfo s = null;
         if (!user.isEmpty() && !"root".equals(user)) {
-            s = probeSession(name, user);
-            if (s == null)
+            Probe probe = probeSession(name, user);
+            if (probe.session == null) {
+                if (probe.failure != null) {
+                    return new RootExec.Result("", "", -1,
+                            "无法读取容器 " + name + " 的用户信息：" + probe.failure
+                            + "。请确认容器正在运行后重试。");
+                }
                 return new RootExec.Result("", "", -1,
-                        "user " + user + " not found in container");
+                        "容器 " + name + " 中找不到用户 " + user
+                        + "。请检查设置里的启动用户；留空会自动选择第一个普通用户。");
+            }
+            s = probe.session;
         }
 
         /* env: built-ins < anland-session env (~/.anlandx-env) < user custom;
