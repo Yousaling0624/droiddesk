@@ -462,11 +462,26 @@ class AnlandInstaller(private val context: Context) {
                 apt-get update -qq || true
                 # libpam-systemd is required: without pam_systemd the systemd
                 # --user manager cannot start (anland-session is a user unit).
-                apt-get install -y --no-install-recommends \
-                  gcc libx11-dev libxcomposite-dev xwayland libcap-dev meson ninja-build \
-                  pkg-config m4 patch ca-certificates curl libpam-systemd \
-                  || echo "apt 安装失败，继续尝试 setup"
-                apt-get build-dep -y bubblewrap xwayland >/dev/null 2>&1 || true
+                # --no-upgrade: Droidspaces images can hold packages such as
+                # xwayland. A plain `apt-get install xwayland` then tries to
+                # upgrade the held package and apt aborts the whole
+                # transaction ("Held packages were changed ... use
+                # --allow-change-held-packages"), so none of the other
+                # dependencies get installed. Setup only needs the packages
+                # present, never a newer version, so keep installed ones as-is.
+                APT_PKGS="gcc libx11-dev libxcomposite-dev xwayland libcap-dev \
+                  meson ninja-build pkg-config m4 patch ca-certificates curl \
+                  libpam-systemd"
+                if ! apt-get install -y --no-upgrade --no-install-recommends ${'$'}APT_PKGS; then
+                  echo "apt 批量安装失败，改为逐个安装缺少的依赖…"
+                  for p in ${'$'}APT_PKGS; do
+                    dpkg -s "${'$'}p" >/dev/null 2>&1 \
+                      || apt-get install -y --no-upgrade --no-install-recommends "${'$'}p" \
+                      || echo "apt: ${'$'}p 安装失败，继续"
+                  done
+                fi
+                apt-get build-dep -y bubblewrap >/dev/null 2>&1 || true
+                apt-get build-dep -y xwayland >/dev/null 2>&1 || true
               else
                 echo "非 Debian/Ubuntu 容器，跳过 apt 依赖"
               fi
