@@ -112,8 +112,12 @@ DroidDesk 维护的 fork：<https://github.com/Yousaling0624/anland>
 6. 把 `anlandx.tar.gz` 复制到 `/data/local/tmp/awl/`（容器内 `/run/anland/`）。
 7. 如果选中了容器：必要时启动容器，在容器内选择桌面用户（设置里的启动用户，
    或第一个 UID 1000–59999），安装 Debian/Ubuntu 构建依赖（含 `libpam-systemd`），
-   解压 anlandx，以该用户运行 `setupanlandx.sh`。非 Debian/Ubuntu、容器 PID 1
-   不是 systemd 或 setup 失败时只记为警告，并保留日志尾部供设置页显示。
+   解压 anlandx，以该用户运行 `setupanlandx.sh`。安装器还会写入
+   `anland-session.service.d/10-droiddesk-wayland.conf`，把服务的
+   `WAYLAND_DISPLAY` 固定为 daemon socket 名 `wayland-0`：会话脚本会把应用侧
+   别名 `wayland-anland` 写进 systemd 用户环境，重启时若不固定会拿它去找
+   `/run/anland/wayland-anland`，导致服务永远启动失败。非 Debian/Ubuntu、
+   容器 PID 1 不是 systemd 或 setup 失败时只记为警告，并保留日志尾部供设置页显示。
    容器内失败可以在设置页点「重试配置容器会话」单独重跑，不必重装主机组件。
 8. 调用 `DeviceSetup.apply()` 写 freeform / `auto_attach` 并尝试启动 daemon。
 9. 返回 `rebootRequired=true`；设置页显示「重启设备以生效」。

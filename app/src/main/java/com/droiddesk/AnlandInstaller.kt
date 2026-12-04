@@ -527,6 +527,20 @@ class AnlandInstaller(private val context: Context) {
               rm -rf "${'$'}H/anlandx"
               tar -xzf "${'$'}TAR" -C "${'$'}H"
               chown -R "${'$'}U:" "${'$'}H/anlandx" 2>/dev/null || true
+              # anland-session publishes the app-facing alias
+              # WAYLAND_DISPLAY=wayland-anland to the systemd user manager.
+              # On a restart the unit reads that value back and looks for the
+              # daemon socket at /run/anland/wayland-anland, which never
+              # exists — the service then loops on "no wayland socket". Pin
+              # the daemon socket name for the unit; the script itself still
+              # exports the app-facing alias for Xwayland/apps.
+              DROPIN="${'$'}H/.config/systemd/user/anland-session.service.d"
+              mkdir -p "${'$'}DROPIN"
+              printf '%s\n' \
+                '[Service]' \
+                'Environment=WAYLAND_DISPLAY=wayland-0' \
+                > "${'$'}DROPIN/10-droiddesk-wayland.conf"
+              chown -R "${'$'}U:" "${'$'}H/.config/systemd/user" 2>/dev/null || true
               SESSION_OK=1
               if ! su - "${'$'}U" -c "cd '${'$'}H/anlandx' && bash setupanlandx.sh"; then
                 SESSION_OK=0
