@@ -118,9 +118,12 @@ DroidDesk 维护的 fork：<https://github.com/Yousaling0624/anland>
 8. 调用 `DeviceSetup.apply()` 写 freeform / `auto_attach` 并尝试启动 daemon。
 9. 返回 `rebootRequired=true`；设置页显示「重启设备以生效」。
 
-容器依赖（gcc、libx11-dev、libxcomposite-dev、xwayland、libcap-dev、meson、
-ninja-build、libpam-systemd 等）会自动 `apt-get install`；`apt-get build-dep`
-在缺少 `deb-src` 时会被忽略。GPU 专用 mesa 包需要按发行版选择，暂不自动下载。
+容器依赖（gcc、libc6-dev、libx11-dev、libxcomposite-dev、xwayland、libcap-dev、
+meson、ninja-build、libpam-systemd 等）会自动 `apt-get install`。`libc6-dev` 必须
+显式列出：`gcc` 只 Recommends 它，配合 `--no-install-recommends` 会被跳过，导致
+`Xlib.h` 找不到 `sys/types.h`。`apt-get build-dep` 在缺少 `deb-src` 时会被忽略。
+安装后脚本会逐个用 `dpkg -s` 复查并打印缺失包名。GPU 专用 mesa 包需要按发行版
+选择，暂不自动下载。
 
 `anland-session` 是 systemd **用户**服务：容器必须由 systemd 作为 PID 1 启动
 （用 `droidspaces --config ... start`，不要用 `run` 直接进 shell），并且

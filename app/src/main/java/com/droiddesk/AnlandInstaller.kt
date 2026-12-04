@@ -469,9 +469,7 @@ class AnlandInstaller(private val context: Context) {
                 # --allow-change-held-packages"), so none of the other
                 # dependencies get installed. Setup only needs the packages
                 # present, never a newer version, so keep installed ones as-is.
-                APT_PKGS="gcc libx11-dev libxcomposite-dev xwayland libcap-dev \
-                  meson ninja-build pkg-config m4 patch ca-certificates curl \
-                  libpam-systemd"
+                APT_PKGS="${CONTAINER_APT_PACKAGES.joinToString(" ")}"
                 if ! apt-get install -y --no-upgrade --no-install-recommends ${'$'}APT_PKGS; then
                   echo "apt 批量安装失败，改为逐个安装缺少的依赖…"
                   for p in ${'$'}APT_PKGS; do
@@ -482,6 +480,12 @@ class AnlandInstaller(private val context: Context) {
                 fi
                 apt-get build-dep -y bubblewrap >/dev/null 2>&1 || true
                 apt-get build-dep -y xwayland >/dev/null 2>&1 || true
+                # Surface the package that apt could not install instead of a
+                # raw compiler error later (e.g. missing libc6-dev headers).
+                for p in ${'$'}APT_PKGS; do
+                  dpkg -s "${'$'}p" >/dev/null 2>&1 \
+                    || echo "warning: apt 未能安装 ${'$'}p，setupanlandx.sh 可能编译失败；请检查容器软件源后重试"
+                done
               else
                 echo "非 Debian/Ubuntu 容器，跳过 apt 依赖"
               fi
@@ -532,6 +536,30 @@ class AnlandInstaller(private val context: Context) {
             "anland-wayland.apk",
             "anland-awl.zip",
             "anlandx.tar.gz",
+        )
+
+        /**
+         * Debian/Ubuntu packages `setupanlandx.sh` needs to build miniwm,
+         * bwrap and Xwayland. `gcc` only *Recommends* `libc6-dev`, so with
+         * `--no-install-recommends` the C library headers were missing and
+         * miniwm failed at `Xlib.h` with "sys/types.h: 没有那个文件或目录".
+         * Keep `libc6-dev` explicit; the compiler itself will not pull it in.
+         */
+        internal val CONTAINER_APT_PACKAGES = listOf(
+            "gcc",
+            "libc6-dev",
+            "libx11-dev",
+            "libxcomposite-dev",
+            "libcap-dev",
+            "xwayland",
+            "meson",
+            "ninja-build",
+            "pkg-config",
+            "m4",
+            "patch",
+            "ca-certificates",
+            "curl",
+            "libpam-systemd",
         )
 
         /**

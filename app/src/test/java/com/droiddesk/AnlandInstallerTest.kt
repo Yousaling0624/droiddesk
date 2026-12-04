@@ -1,10 +1,31 @@
 package com.droiddesk
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 class AnlandInstallerTest {
+
+    @Test
+    fun `container packages include the C library headers gcc only recommends`() {
+        val packages = AnlandInstaller.CONTAINER_APT_PACKAGES
+
+        // gcc only Recommends libc6-dev; --no-install-recommends used to leave
+        // sys/types.h out, so miniwm.c failed to compile.
+        assertTrue("libc6-dev 缺失会导致 sys/types.h 编译失败", "libc6-dev" in packages)
+        listOf(
+            "gcc",
+            "libx11-dev",
+            "libxcomposite-dev",
+            "libcap-dev",
+            "xwayland",
+            "meson",
+            "ninja-build",
+            "libpam-systemd",
+        ).forEach { assertTrue("$it 是容器会话构建/运行所需", it in packages) }
+        assertEquals("依赖列表不应有重复项", packages.size, packages.toSet().size)
+    }
 
     @Test
     fun `checksums accept sha256sum output with dot slash and binary marker`() {
